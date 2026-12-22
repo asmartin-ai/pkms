@@ -172,6 +172,15 @@ markdown note locally.
 Actions are one per note by default. Full backlog views are allowed, but one
 click away and framed as recoverable context, not obligation.
 
+### Bookmark panels
+
+The bookmarks extension (`src/pkms/web_ext_bookmarks/`) puts a Lamplight panel beside
+each post on X. The lamp falls on one thing: the suggested route of the post in focus.
+Every other suggestion is only outlined. When there is no room beside the posts, one
+dock at the bottom serves the post nearest the reading position, with 44px targets. A
+sorted post turns fern and collapses. Notes are offered after a post is sorted, never
+before.
+
 ### Toasts
 
 Toasts are ambient disclosure, not alert modals. Use them for save confirmation,

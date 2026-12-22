@@ -4,6 +4,7 @@ import { emailRamp } from "../../src/pkms/ramps/email.ts";
 import { keepRamp } from "../../src/pkms/ramps/keep.ts";
 import { keepTakeoutRamp } from "../../src/pkms/ramps/keep-takeout.ts";
 import { whatsappRamp } from "../../src/pkms/ramps/whatsapp.ts";
+import { xBookmarksRamp } from "../../src/pkms/ramps/x-bookmarks.ts";
 
 describe("ramp registry", () => {
   test("every registered ramp satisfies the InputRamp contract", () => {
@@ -26,6 +27,7 @@ describe("ramp registry", () => {
     expect(RAMPS).toContain(keepRamp);
     expect(RAMPS).toContain(keepTakeoutRamp);
     expect(RAMPS).toContain(whatsappRamp);
+    expect(RAMPS).toContain(xBookmarksRamp);
   });
 
   test("findRamp resolves a registered ramp by name", () => {

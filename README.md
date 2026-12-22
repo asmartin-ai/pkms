@@ -11,6 +11,7 @@ Your Markdown vault is the source of truth. A local SQLite index supports search
 - Track tasks in Markdown, surface next actions, and revisit older notes with prompts.
 - Use a local web interface for capture and the today view, or connect the Firefox new-tab extension.
 - Optionally import and route sources from Google Keep, Gmail and WhatsApp, or capture through Discord. These integrations require separate setup and credentials.
+- Sort X bookmarks from a panel beside each post with the [Firefox bookmarks extension](docs/x-bookmarks-setup.md), which learns your choices and works offline.
 - Promote a hoarded Reddit thread into a reading note; connect an MCP client over stdio.
 - Opt into local semantic search with original Markdown line citations, or ask a configured provider for an evidence-grounded answer with separate per-question consent.
 

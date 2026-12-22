@@ -46,6 +46,7 @@ describe("native publication safety tools", () => {
     expect(isAllowlisted("docs/keep-setup.md")).toBe(true);
     expect(isAllowlisted("docs/whatsapp-setup.md")).toBe(true);
     expect(isAllowlisted("docs/hermes-setup.md")).toBe(true);
+    expect(isAllowlisted("docs/x-bookmarks-setup.md")).toBe(true);
     expect(isAllowlisted("deploy/systemd/wacli-sync.service")).toBe(true);
     expect(isAllowlisted("scripts/check-no-comments.ts")).toBe(true);
     expect(isAllowlisted(".gitleaks.toml")).toBe(true);

@@ -34,6 +34,7 @@ export const PUBLIC_ALLOWLIST = [
   "docs/phone-pwa-setup.md",
   "docs/publication-safety.md",
   "docs/whatsapp-setup.md",
+  "docs/x-bookmarks-setup.md",
   "tools/oxlint/anti-slop/**",
   "tools/oxlint/khaos/**",
 ];

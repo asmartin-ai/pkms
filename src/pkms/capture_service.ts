@@ -50,6 +50,13 @@ import {
 } from "./engagement.ts";
 import { loadTuning } from "./route_rules.ts";
 import { renderPlanConfirmed, renderPlanPrompt } from "./web_shell.ts";
+import {
+  SuggestRequestSchema,
+  SuggestUnavailableError,
+  SyncRequestSchema,
+  suggestRoutes,
+  syncBookmarks,
+} from "./x_bookmarks.ts";
 
 export const CAPTURE_PAGE_TEMPLATE = `<!DOCTYPE html>
 <html><head><meta charset="utf-8">
@@ -724,6 +731,34 @@ export function makeServer(opts: MakeServerOptions) {
     return sendJson({ ok: true, path: safePath });
   };
 
+  const handleXBookmarks = async (req: Request, url: URL): Promise<Response> => {
+    if (!authed(req, url)) return ragJson({ error: "Token required" }, 403);
+
+    if (url.pathname === "/api/x-bookmarks/sync") {
+      const parsed = SyncRequestSchema.safeParse(await req.json().catch(() => null));
+
+      if (!parsed.success) return ragJson({ error: "Invalid sync request" }, 400);
+
+      return ragJson(syncBookmarks(root, vaultRoot, parsed.data));
+    }
+
+    if (url.pathname === "/api/x-bookmarks/suggest") {
+      const parsed = SuggestRequestSchema.safeParse(await req.json().catch(() => null));
+
+      if (!parsed.success) return ragJson({ error: "Invalid suggest request" }, 400);
+
+      try {
+        return ragJson({ version: 1, decisions: await suggestRoutes(root, parsed.data.posts) });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+
+        return ragJson({ error: message }, error instanceof SuggestUnavailableError ? 409 : 502);
+      }
+    }
+
+    return ragJson({ error: "Not found" }, 404);
+  };
+
   const fetchHandler = async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
     const path = url.pathname;
@@ -809,6 +844,8 @@ export function makeServer(opts: MakeServerOptions) {
       if (path === "/api/open-note") return handleOpenNote(req, url);
 
       if (path === "/api/plan") return handlePlan(req, url);
+
+      if (path.startsWith("/api/x-bookmarks/")) return handleXBookmarks(req, url);
 
       if (path === "/api/plan-answer") return handlePlanAnswer(req, url);
 
