@@ -44,12 +44,14 @@ describe("native publication safety tools", () => {
   test("keeps an opt-in mirror manifest and private denylist", () => {
     expect(isAllowlisted("src/pkms/main.ts")).toBe(true);
     expect(isAllowlisted("docs/keep-setup.md")).toBe(true);
-    expect(isAllowlisted("docs/whatsapp-setup.md")).toBe(true);
     expect(isAllowlisted("docs/hermes-setup.md")).toBe(true);
-    expect(isAllowlisted("deploy/systemd/wacli-sync.service")).toBe(true);
+    expect(isAllowlisted("docs/x-bookmarks-setup.md")).toBe(true);
+    expect(isAllowlisted("deploy/systemd/pkms-keep.service")).toBe(true);
     expect(isAllowlisted("scripts/check-no-comments.ts")).toBe(true);
     expect(isAllowlisted(".gitleaks.toml")).toBe(true);
     expect(isAllowlisted(".github/dependabot.yml")).toBe(true);
+    expect(isAllowlisted(".github/workflows/check.yml")).toBe(true);
+    expect(isAllowlisted(".github/workflows/deploy-signal.yml")).toBe(false);
     expect(isAllowlisted("tools/oxlint/khaos/index.ts")).toBe(true);
     expect(isAllowlisted("docs/delegations/p2-search-endpoints.md")).toBe(false);
     expect(isAllowlisted("docs/agents/issue-tracker.md")).toBe(false);
@@ -66,6 +68,7 @@ describe("native publication safety tools", () => {
     expect(isAllowlisted("requirements.txt")).toBe(false);
     expect(isAllowlisted("package.json")).toBe(true);
     expect(isAllowlisted("bun.lock")).toBe(true);
+    expect(isAllowlisted("bunfig.toml")).toBe(true);
     expect(mirrorManifest(["README.md", "vault/daily/note.md", "src/pkms/main.ts"])).toEqual([
       "README.md",
       "src/pkms/main.ts",
@@ -206,21 +209,6 @@ describe("native publication safety tools", () => {
       ]);
   });
 
-  test("WhatsApp phone JIDs are caught unless they use the fictional +1 555 range", () => {
-    expect(contentRisks("src/x.ts", 'chat: "447700900123@s.whatsapp.net"')).toEqual([
-      "WhatsApp phone JID: 447700900123@s.whatsapp.net",
-    ]);
-    expect(contentRisks("src/x.ts", "`447700900123:12@s.whatsapp.net`")).toEqual([
-      "WhatsApp phone JID: 447700900123:12@s.whatsapp.net",
-    ]);
-    expect(contentRisks("src/x.ts", "`12345678@s.whatsapp.net`")).toEqual([
-      "WhatsApp phone JID: 12345678@s.whatsapp.net",
-    ]);
-    expect(
-      contentRisks("src/x.ts", "`15550001111@s.whatsapp.net` and `15550001111:12@s.whatsapp.net`"),
-    ).toEqual([]);
-  });
-
   test("route-model labels are not mailboxes, but a rules@ address on a real domain is", () => {
     expect(contentRisks("tests/ts/x.test.ts", 'route_model: "rules@email.person"')).toEqual([]);
     expect(contentRisks("tests/ts/x.test.ts", 'route_model: "rules@keep.open-checklist"')).toEqual(
@@ -237,8 +225,8 @@ describe("native publication safety tools", () => {
     expect(contentRisks("src/x.ts", 'const p = "/Users/alex/notes";')).toEqual([
       "local path: /Users/alex/notes",
     ]);
-    expect(contentRisks("src/x.ts", 'store_dir: "/home/alex/.local/state/wacli"')).toEqual([
-      "local path: /home/alex/.local/state/wacli",
+    expect(contentRisks("src/x.ts", 'store_dir: "/home/alex/.local/state/notes"')).toEqual([
+      "local path: /home/alex/.local/state/notes",
     ]);
   });
 

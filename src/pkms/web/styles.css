@@ -1414,6 +1414,14 @@ body.density-everything .block--optional {
   margin-bottom: var(--block-gap);
 }
 
+.stall {
+  color: var(--bone-dim);
+  font-size: var(--step--1);
+  border-left: 2px solid var(--hairline-strong);
+  padding-left: 0.8rem;
+  margin: 0 0 var(--block-gap);
+}
+
 .fresh-start__title {
   font-family: var(--font-mono);
   color: var(--bone);

@@ -22,7 +22,7 @@ on each merged branch.
 ## Project overview
 
 Markdown files in `vault/` are the source of truth; the SQLite database
-`.index/pkms.db` (v4 + FTS5) is a derived, regenerable index for search, backlinks,
+`.index/pkms.db` (with FTS5) is a derived, regenerable index for search, backlinks,
 tasks, and resurfacing.
 
 - **Runtime:** TypeScript on Bun (`src/pkms/*.ts`, tests in `tests/ts/`). Nunjucks
@@ -39,7 +39,7 @@ tasks, and resurfacing.
   token). Never read, print, or commit its contents.
 - `vault/daily/`, `vault/inbox/`, and `vault/media/` are gitignored personal content
   kept local; the app recreates the dirs on demand. The rest of the vault is tracked.
-- `.index/` is gitignored and derived — rebuild with `pkms index`, never hand-edit.
+- `.index/` is gitignored and derived — rebuild with `pkms index --force`, never hand-edit.
 - **User-visible state lives in note frontmatter, never only in the index** (e.g.
   `reading: queued` on promoted notes, task states).
 - Throwaway generated artifacts go in `exports/`, never in `vault/` — the FTS index
@@ -87,7 +87,9 @@ anti-slop rules in `.oxlintrc.json`.
 
 ## Key conventions
 
-- Notes use `[[wikilink]]` syntax for internal links.
+- Notes use `[[wikilink]]` syntax for internal links. `noteLookup` in `src/pkms/search.ts` is
+  the only place that decides which note a link or typed name means: exact path first, then
+  every note whose path ends with it. Commands that write must stop when several match.
 - Frontmatter (YAML) carries metadata: `tags`, `created`, `modified`, `status`.
 - Tasks are `- [ ] task text` lines with optional `⏱size ▶first action ✓done-when`
   metadata in any order. States by marker: `[ ]` open · `[x]` done · `[?]` stuck ·
@@ -96,6 +98,9 @@ anti-slop rules in `.oxlintrc.json`.
   edit to the line — flipping a marker counts as a human touch.
 - Daily notes carry stable section anchors (`## breadcrumb`, `## folded today`,
   `## notes` — `src/pkms/daily.ts`): agents edit section *content*, never the headings.
+- `pkms index` skips notes whose content hash is unchanged. When a change alters what
+  indexing derives from a note (title, links, tasks, …), bump `PARSER_VERSION` in
+  `src/pkms/indexer.ts` so existing indexes reparse every note.
 - Input ramps implement `InputRamp` (`src/pkms/ramp.ts`) and register in
   `src/pkms/ramps/index.ts`; each points at its setup doc under `docs/`.
 
@@ -108,7 +113,7 @@ pkms capture "text"   # Dump a thought into vault/inbox/
 pkms today            # Breadcrumb, inbox, next actions
 pkms serve            # Web service :8765 — capture endpoint + today-view
                       #   (token in .secrets/; restart to pick up code changes)
-pkms index            # Rebuild full index from vault
+pkms index            # Update the index from changed notes (--force rebuilds all)
 pkms search <query>   # Full-text search
 pkms backlinks <note> # Show what links to a note
 pkms promote <url|terms> # Hoarded Reddit thread → note in vault/resources/reading/
@@ -117,11 +122,11 @@ pkms did "thing"      # Log a done thing into today's note
 pkms resurface        # Questions from the vault, each with a why
 pkms new [title]      # Create a new note
 pkms daily            # Open/create today's daily note (--no-open for agent use)
-pkms ingest [ramp]    # List ramps / pull one (keep, email, whatsapp, …)
+pkms ingest [ramp]    # List ramps / pull one (keep, email, keep-takeout, …)
 ```
 
 Ramp setup: `docs/keep-setup.md`, `docs/email-discord-setup.md`,
-`docs/whatsapp-setup.md`, `docs/phone-capture-setup.md`.
+`docs/phone-capture-setup.md`, `docs/x-bookmarks-setup.md`.
 
 ## Canonical contributor context
 

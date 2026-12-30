@@ -1,6 +1,7 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { connect } from "../../src/pkms/db.ts";
 
 export function mkTmp() {
   return mkdtempSync(join(tmpdir(), "pkms-ts-"));
@@ -51,4 +52,46 @@ export function makeVault() {
   writeFileSync(daily, "Plain daily note, no frontmatter at all.", "utf8");
 
   return { vault, indexDir };
+}
+
+type SnapshotRow = Record<string, string | number | null>;
+
+export interface IndexSnapshot {
+  notes: SnapshotRow[];
+  links: SnapshotRow[];
+  tasks: SnapshotRow[];
+  routes: SnapshotRow[];
+  seen: SnapshotRow[];
+  terms: SnapshotRow[];
+  triggers: SnapshotRow[];
+}
+
+export function indexSnapshot(indexDir: string): IndexSnapshot {
+  const db = connect(indexDir);
+
+  try {
+    db.exec("INSERT INTO notes_fts(notes_fts, rank) VALUES ('integrity-check', 1)");
+    db.exec("CREATE VIRTUAL TABLE temp.terms USING fts5vocab(main, notes_fts, instance)");
+    const rows = (sql: string) => db.query<SnapshotRow, []>(sql).all();
+
+    return {
+      notes: rows(
+        "SELECT path, title, created, modified, tags, content, source_hash FROM notes ORDER BY path",
+      ),
+      links: rows("SELECT source, target FROM links ORDER BY source, target"),
+      tasks: rows(
+        `SELECT note_path, line, text, done, state, size, first_action, done_when, hash
+         FROM tasks ORDER BY note_path, line`,
+      ),
+      routes: rows("SELECT path, route FROM source_routes ORDER BY path"),
+      seen: rows("SELECT note_path, hash, first_seen FROM task_seen ORDER BY note_path, hash"),
+      terms: rows(
+        `SELECT t.term, n.path, t.col, t.offset FROM temp.terms t JOIN notes n ON n.id = t.doc
+         ORDER BY t.term, n.path, t.col, t.offset`,
+      ),
+      triggers: rows("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name"),
+    };
+  } finally {
+    db.close();
+  }
 }

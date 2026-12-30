@@ -10,7 +10,8 @@ Your Markdown vault is the source of truth. A local SQLite index supports search
 - Search notes, follow `[[wikilinks]]` and backlinks, and create daily or project notes.
 - Track tasks in Markdown, surface next actions, and revisit older notes with prompts.
 - Use a local web interface for capture and the today view, or connect the Firefox new-tab extension.
-- Optionally import and route sources from Google Keep, Gmail and WhatsApp, or capture through Discord. These integrations require separate setup and credentials.
+- Optionally import and route sources from Google Keep and Gmail, or capture through Discord. These integrations require separate setup and credentials.
+- Sort X bookmarks from a panel beside each post with the [Firefox bookmarks extension](docs/x-bookmarks-setup.md), which learns your choices and works offline.
 - Promote a hoarded Reddit thread into a reading note; connect an MCP client over stdio.
 - Opt into local semantic search with original Markdown line citations, or ask a configured provider for an evidence-grounded answer with separate per-question consent.
 
@@ -61,7 +62,7 @@ MCP clients can call `evidence_search` with optional `semantic: true` and use th
 
 ## Your vault and privacy
 
-Notes and tasks are authoritative Markdown under `vault/`. Search tables live in `.index/pkms.db` and can be rebuilt with `./bin/pkms index`. Operational state is authoritative too: `.ledger/` holds import cursors, deduplication ledgers, events and `state.db` (resurface dismissals, task first-seen history and Keep completions). Back up the vault, `.ledger/` and captured media; rebuilding the index cannot recover operational state. The exact storage boundary is defined in [`operational.ts`](src/pkms/operational.ts).
+Notes and tasks are authoritative Markdown under `vault/`. Search tables live in `.index/pkms.db`. `./bin/pkms index` updates them from the notes whose content changed; `./bin/pkms index --force` rebuilds all of them. If the vault folder has no Markdown at all, for example because a drive is not mounted, `index` stops and keeps what it has. Operational state is authoritative too: `.ledger/` holds import cursors, deduplication ledgers, events, sorted X bookmarks and `state.db` (resurface dismissals, task first-seen history and Keep completions). Back up the vault, `.ledger/` and captured media; rebuilding the index cannot recover operational state. The exact storage boundary is defined in [`operational.ts`](src/pkms/operational.ts).
 
 PKMS is local-first, not automatically private from every service: optional integrations connect to external accounts, and optional model-assisted routing can send source metadata and excerpts to a configured provider. Review the relevant setup guide and provider before enabling either. Protect credentials, captures and backups, especially if exposing the web service beyond your machine.
 
@@ -81,9 +82,9 @@ After migration, `.index/` is disposable. Keep the pre-migration backup until th
 
 - [Google Keep](docs/keep-setup.md)
 - [Gmail and Discord](docs/email-discord-setup.md)
-- [WhatsApp](docs/whatsapp-setup.md)
 - [Phone capture](docs/phone-capture-setup.md) and [phone PWA](docs/phone-pwa-setup.md)
 - [Firefox new-tab extension](docs/firefox-newtab-setup.md)
+- [X bookmarks extension](docs/x-bookmarks-setup.md)
 - [Hermes / MCP](docs/hermes-setup.md)
 
 ### Content Hoarder promotion

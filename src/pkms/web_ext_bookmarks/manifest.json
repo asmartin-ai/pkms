@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "khaos bookmarks",
+  "version": "0.2.0",
+  "description": "Sort X bookmarks into an offline folder, then sync them to PKMS, life-os and content-hoarder.",
+  "icons": { "48": "icon.svg", "96": "icon.svg" },
+  "incognito": "not_allowed",
+  "permissions": ["storage", "unlimitedStorage", "alarms", "downloads"],
+  "host_permissions": [
+    "https://x.com/*",
+    "https://twitter.com/*",
+    "https://mobile.x.com/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  },
+  "background": { "scripts": ["background.js"], "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["https://x.com/*", "https://twitter.com/*", "https://mobile.x.com/*"],
+      "js": ["content/extract.js", "content/panel.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": { "default_title": "Open the khaos bookmarks folder", "default_icon": "icon.svg" },
+  "options_ui": { "page": "tray/tray.html", "open_in_tab": true },
+  "commands": {
+    "toggle-panels": {
+      "suggested_key": { "default": "Alt+Shift+K" },
+      "description": "Show or hide the sorting panels on X bookmarks"
+    }
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "khaos-bookmarks@localhost",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["websiteContent", "authenticationInfo"] }
+    },
+    "gecko_android": { "strict_min_version": "142.0" }
+  }
+}

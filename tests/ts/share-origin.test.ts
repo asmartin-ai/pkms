@@ -74,6 +74,42 @@ describe("share target origin gating", () => {
     }
   });
 
+  test("an opaque Origin (null) is rejected and writes nothing", async () => {
+    const { base, inbox, stop } = boot();
+
+    try {
+      const r = await fetch(`${base}/web/share?token=${TOKEN}`, {
+        method: "POST",
+        headers: { Origin: "null" },
+        body: shareForm(),
+        redirect: "manual",
+      });
+
+      expect(r.status).toBe(403);
+      expect(readdirSync(inbox).filter((f) => f.endsWith(".md"))).toHaveLength(0);
+    } finally {
+      stop();
+    }
+  });
+
+  test("cross-site Fetch Metadata is rejected and writes nothing", async () => {
+    const { base, inbox, stop } = boot();
+
+    try {
+      const r = await fetch(`${base}/web/share?token=${TOKEN}`, {
+        method: "POST",
+        headers: { "Sec-Fetch-Site": "cross-site" },
+        body: shareForm(),
+        redirect: "manual",
+      });
+
+      expect(r.status).toBe(403);
+      expect(readdirSync(inbox).filter((f) => f.endsWith(".md"))).toHaveLength(0);
+    } finally {
+      stop();
+    }
+  });
+
   test("an OS share (no Origin header) with a valid token still saves", async () => {
     const { base, inbox, stop } = boot();
 

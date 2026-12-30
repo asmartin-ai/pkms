@@ -20,8 +20,10 @@ import {
   sweepOldUnpinned,
   withKeepLock,
 } from "../keep_ingest.ts";
+import { recordKeepFailure } from "../keep_pull.ts";
 import { findRamp } from "../ramps/index.ts";
-import { NotConnectedError } from "../ramps/email.ts";
+import { EMAIL_OFF, NotConnectedError } from "../ramps/email.ts";
+import { loadTuning } from "../route_rules.ts";
 import { parseArgs, num, str, bool } from "./args.ts";
 import { print } from "./output.ts";
 import { root, VAULT, INDEX } from "./context.ts";
@@ -34,7 +36,7 @@ export async function cmdRoute(argv: string[]): Promise<number> {
   });
 
   if (positionals.length > 0) {
-    print("usage: pkms route [--source email|keep|whatsapp] [--limit N] [--dry-run]");
+    print("usage: pkms route [--source email|keep] [--limit N] [--dry-run]");
 
     return 1;
   }
@@ -45,7 +47,7 @@ export async function cmdRoute(argv: string[]): Promise<number> {
     const source = SourceSchema.shape.source.safeParse(str(flags, "--source", ""));
 
     if (!source.success) {
-      print("--source must be email, keep, or whatsapp");
+      print("--source must be email or keep");
 
       return 1;
     }
@@ -91,6 +93,8 @@ export async function cmdIngestKeep(): Promise<number> {
 
     return 0;
   } catch (e) {
+    recordKeepFailure(root());
+
     if (e instanceof Error && e.name === "LoginException") {
       print(
         `[yellow]keep login failed[/yellow] (${e.message}) — if this repeats, ` +
@@ -188,6 +192,12 @@ export async function cmdIngestEmail(argv: string[]): Promise<number> {
     return 1;
   }
 
+  if (!loadTuning(root()).email.enabled) {
+    print(EMAIL_OFF);
+
+    return 0;
+  }
+
   const address = resolveSecret(root(), "email-address");
   const password = resolveSecret(root(), "email-app-password");
 
@@ -229,6 +239,7 @@ export async function cmdIngestEmail(argv: string[]): Promise<number> {
   try {
     const ran = await watchEmail(paths, account, {
       signal: controller.signal,
+      enabled: () => loadTuning(root()).email.enabled,
       onReport: (report) => {
         if (!quietReport(report)) for (const line of renderEmailReport(report)) print(line);
       },

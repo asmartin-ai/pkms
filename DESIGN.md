@@ -14,11 +14,10 @@ The design is intentionally not a generic productivity app. It is a calm briefin
 that foregrounds re-entry prose and one next action, with restraint everywhere
 else. It should feel like a trusted desk note: readable, finite, and forgiving.
 
-- **Design lineage.** Lamplight is the lamp-mode reference of the shared ADHD
-  design language (`../adhd-design-language/DESIGN-LANGUAGE.md`,
-  `VISUAL-LANGUAGE.md` "Hearth" canon, accepted 2026-07-03). It lands unchanged
-  as PKMS's visual layer. Build report: `docs/redesign/fable-report.md`;
-  direction pick rationale: `docs/redesign/fable-directions.md`.
+- **Design lineage.** Lamplight is the lamp-mode reference of "Hearth", the design
+  language the Khaos apps share. That language, and the directions considered before
+  Lamplight, are in the private `adhd-design-language` repository. This file is
+  complete without it.
 - **Scope.** This document describes the shipped Lamplight system on `main`
   (merged 2026-07-04 from `feat/uiux-redesign`). When tokens or components
   change, update this file in the same commit.
@@ -172,6 +171,15 @@ markdown note locally.
 Actions are one per note by default. Full backlog views are allowed, but one
 click away and framed as recoverable context, not obligation.
 
+### Bookmark panels
+
+The bookmarks extension (`src/pkms/web_ext_bookmarks/`) puts a Lamplight panel beside
+each post on X. The lamp falls on one thing: the suggested route of the post in focus.
+Every other suggestion is only outlined. When there is no room beside the posts, one
+dock at the bottom serves the post nearest the reading position, with 44px targets. A
+sorted post turns fern and collapses. Notes are offered after a post is sorted, never
+before.
+
 ### Toasts
 
 Toasts are ambient disclosure, not alert modals. Use them for save confirmation,
@@ -205,12 +213,14 @@ undo, and local open feedback.
 - Packaged Firefox extension copy: `src/pkms/web_ext/newtab.html`,
   `src/pkms/web_ext/styles.css`, `src/pkms/web_ext/app.js`, `src/pkms/web_ext/icon.svg`.
   Byte-identical to `src/pkms/web/` per the packaging rule (parity test-pinned).
-- Backend data/actions: `src/pkms/capture_service.ts`, `src/pkms/today.ts`.
+- X bookmarks Firefox extension: `src/pkms/web_ext_bookmarks/`. A separate surface, not a
+  copy of `src/pkms/web/`.
+- Backend data/actions: `src/pkms/capture_service.ts`, `src/pkms/today.ts`,
+  `src/pkms/x_bookmarks.ts`.
 
 ## Hearth type/token convergence (shipped 2026-08-07)
 
-The Hearth visual language (`../adhd-design-language/VISUAL-LANGUAGE.md`,
-ratified 2026-07-03, gate G-B) type swaps are in: PKMS converged on the shared
+The type swaps of the shared Hearth visual language are in: PKMS converged on the shared
 token schema and faces.
 
 | Token (Hearth) | Face |

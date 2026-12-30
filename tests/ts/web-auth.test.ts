@@ -3,7 +3,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 interface LoadedAuthToken {
-  resolve: (search: string, cachesApi: FakeCaches | null) => Promise<string>;
+  resolve: (
+    search: string,
+    cachesApi: FakeCaches | null,
+    validate?: (token: string) => Promise<boolean>,
+  ) => Promise<string>;
 }
 
 interface FakeCache {
@@ -78,11 +82,37 @@ function makeFakeCaches(storedToken: string | null): FakeCaches {
 }
 
 describe("auth-token.js", () => {
-  test("resolve returns the URL token when present", async () => {
+  test("resolve returns a URL token when no token is stored", async () => {
+    const token = loadAuthTokenScript(null);
+    const result = await token.resolve("?token=url-token", makeFakeCaches(null));
+
+    expect(result).toBe("url-token");
+  });
+
+  test("resolve keeps the stored token when a different URL token is not validated", async () => {
     const token = loadAuthTokenScript(makeFakeCaches("stored-token"));
     const result = await token.resolve("?token=url-token", makeFakeCaches("stored-token"));
 
-    expect(result).toBe("url-token");
+    expect(result).toBe("stored-token");
+  });
+
+  test("resolve replaces the stored token only when the validator accepts it", async () => {
+    const token = loadAuthTokenScript(makeFakeCaches("stored-token"));
+
+    const accepted = await token.resolve(
+      "?token=url-token",
+      makeFakeCaches("stored-token"),
+      async () => true,
+    );
+
+    const rejected = await token.resolve(
+      "?token=url-token",
+      makeFakeCaches("stored-token"),
+      async () => false,
+    );
+
+    expect(accepted).toBe("url-token");
+    expect(rejected).toBe("stored-token");
   });
 
   test("resolve falls back to stored token when no URL token", async () => {
@@ -173,8 +203,11 @@ function makeFakeCachesWithEntries(entries: FakeCacheEntry[]): FakeCachesResult 
   return { caches, deletedKeys };
 }
 
+const SW_SCRIPT = readFileSync(join(__dirname, "../../src/pkms/web/sw.js"), "utf8");
+
+const CURRENT_SHELL = /const CACHE = "([^"]+)"/.exec(SW_SCRIPT)?.[1] ?? "";
+
 function loadSwScript(cachesApi: FakeCaches): LoadedSw {
-  const script = readFileSync(join(__dirname, "../../src/pkms/web/sw.js"), "utf8");
   const eventHandlers = new Map<string, SwEventHandler>();
 
   const selfObj = {
@@ -183,9 +216,10 @@ function loadSwScript(cachesApi: FakeCaches): LoadedSw {
     },
     clients: { claim: () => {} },
     skipWaiting: () => {},
+    location: { origin: "https://example.com" },
   };
 
-  const fn = new Function("self", "caches", script);
+  const fn = new Function("self", "caches", SW_SCRIPT);
   fn(selfObj, cachesApi);
 
   return { self: { eventHandlers } };
@@ -195,7 +229,7 @@ describe("sw.js activate handler", () => {
   test("keeps pkms-auth cache and deletes old shell caches", async () => {
     const entries: FakeCacheEntry[] = [
       { key: "pkms-shell-v10", value: new Response("old") },
-      { key: "pkms-shell-v12", value: new Response("current") },
+      { key: CURRENT_SHELL, value: new Response("current") },
       { key: "pkms-auth", value: new Response("token") },
       { key: "other-cache", value: new Response("other") },
     ];
@@ -214,7 +248,7 @@ describe("sw.js activate handler", () => {
     expect(deletedKeys).toContain("pkms-shell-v10");
     expect(deletedKeys).toContain("other-cache");
 
-    expect(deletedKeys).not.toContain("pkms-shell-v12");
+    expect(deletedKeys).not.toContain(CURRENT_SHELL);
     expect(deletedKeys).not.toContain("pkms-auth");
   });
 
@@ -267,6 +301,64 @@ describe("sw.js fetch handler", () => {
 
     await respondPromise;
     expect(respondedWith).not.toBeNull();
+  });
+
+  test("POST /web/share with an opaque Origin is rejected", async () => {
+    const entries: FakeCacheEntry[] = [{ key: "/__token", value: new Response("my-secret-token") }];
+
+    const { caches } = makeFakeCachesWithEntries(entries);
+    const { self } = loadSwScript(caches);
+    const fetchHandler = self.eventHandlers.get("fetch")!;
+
+    const request = new Request("https://example.com/web/share", {
+      method: "POST",
+      headers: { Origin: "null" },
+      body: "text=hello",
+    });
+
+    const { promise, resolve } = Promise.withResolvers<Response | null>();
+
+    fetchHandler({
+      request,
+      respondWith: (r: Response) => {
+        resolve(r);
+      },
+    });
+
+    const response = await promise;
+
+    if (!(response instanceof Response)) throw new Error("expected a response");
+
+    expect(response.status).toBe(403);
+  });
+
+  test("POST /web/share with cross-site Fetch Metadata is rejected", async () => {
+    const entries: FakeCacheEntry[] = [{ key: "/__token", value: new Response("my-secret-token") }];
+
+    const { caches } = makeFakeCachesWithEntries(entries);
+    const { self } = loadSwScript(caches);
+    const fetchHandler = self.eventHandlers.get("fetch")!;
+
+    const request = new Request("https://example.com/web/share", {
+      method: "POST",
+      headers: { "Sec-Fetch-Site": "cross-site" },
+      body: "text=hello",
+    });
+
+    const { promise, resolve } = Promise.withResolvers<Response | null>();
+
+    fetchHandler({
+      request,
+      respondWith: (r: Response) => {
+        resolve(r);
+      },
+    });
+
+    const response = await promise;
+
+    if (!(response instanceof Response)) throw new Error("expected a response");
+
+    expect(response.status).toBe(403);
   });
 
   test("POST /web/share with existing token passes through", async () => {

@@ -3,7 +3,7 @@ import { RAMPS, findRamp, rampNames } from "../../src/pkms/ramps/index.ts";
 import { emailRamp } from "../../src/pkms/ramps/email.ts";
 import { keepRamp } from "../../src/pkms/ramps/keep.ts";
 import { keepTakeoutRamp } from "../../src/pkms/ramps/keep-takeout.ts";
-import { whatsappRamp } from "../../src/pkms/ramps/whatsapp.ts";
+import { xBookmarksRamp } from "../../src/pkms/ramps/x-bookmarks.ts";
 
 describe("ramp registry", () => {
   test("every registered ramp satisfies the InputRamp contract", () => {
@@ -25,11 +25,10 @@ describe("ramp registry", () => {
     expect(RAMPS).toContain(emailRamp);
     expect(RAMPS).toContain(keepRamp);
     expect(RAMPS).toContain(keepTakeoutRamp);
-    expect(RAMPS).toContain(whatsappRamp);
+    expect(RAMPS).toContain(xBookmarksRamp);
   });
 
   test("findRamp resolves a registered ramp by name", () => {
-    expect(findRamp("whatsapp")).toBe(whatsappRamp);
     expect(findRamp("email")).toBe(emailRamp);
     expect(findRamp("keep")).toBe(keepRamp);
     expect(findRamp("keep-takeout")).toBe(keepTakeoutRamp);
@@ -55,16 +54,11 @@ describe("ramp metadata", () => {
     }
   });
 
-  test("the whatsapp ramp declares only the Instinct chat as a secret", () => {
-    expect(whatsappRamp.secrets).toEqual(["whatsapp-instinct-jid"]);
-  });
-
   test("the keep ramp declares its destructive sweep", () => {
     expect(keepRamp.sweep).toBeInstanceOf(Function);
   });
 
-  test("the email and whatsapp ramps have no sweep", () => {
+  test("the email ramp has no sweep", () => {
     expect(emailRamp.sweep).toBeUndefined();
-    expect(whatsappRamp.sweep).toBeUndefined();
   });
 });

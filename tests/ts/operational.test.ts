@@ -28,9 +28,6 @@ CREATE TABLE keep_completed (id TEXT PRIMARY KEY, completed_at TEXT NOT NULL);
 const legacyFiles = {
   "ch-promote-ledger.txt": "ext_ch_123\n",
   "discord-ledger.txt": "discord-1\n",
-  "whatsapp-ledger.txt": "message-1\n",
-  "whatsapp-cursor.txt": "2026-01-01T00:00:00Z\n",
-  "whatsapp-instinct-notes.txt": "2026-01-01 note.md\n",
   "keep-ledger.txt": "keep-1\n",
   "keep-takeout-ledger.txt": "takeout-1\n",
   "keep-state.json": '{"keep_version":"cursor-1"}',
@@ -180,11 +177,9 @@ test("file conflicts abort before any record is moved or overwritten", () => {
 
   try {
     mkdirSync(join(root, ".ledger"));
-    writeFileSync(join(root, ".ledger", "whatsapp-cursor.txt"), "different cursor\n");
+    writeFileSync(join(root, ".ledger", "keep-ledger.txt"), "different keep\n");
     const before = snapshot(root);
-    expect(migrateOperational(indexDir, { apply: true }).conflicts).toEqual([
-      "whatsapp-cursor.txt",
-    ]);
+    expect(migrateOperational(indexDir, { apply: true }).conflicts).toEqual(["keep-ledger.txt"]);
     expect(snapshot(root)).toEqual(before);
   } finally {
     rmTmp(root);

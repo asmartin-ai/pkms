@@ -1,17 +1,35 @@
 (() => {
   "use strict";
 
-  let TOKEN = new URLSearchParams(location.search).get("token") || "";
+  let TOKEN = "";
+
+  function dropTokenFromAddress() {
+    const url = new URL(location.href);
+
+    if (!url.searchParams.has("token")) return;
+
+    url.searchParams.delete("token");
+    history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }
+
+  const validateUrlToken = (token) =>
+    fetch("/api/rag/status", {
+      headers: { "X-Capture-Token": token },
+      cache: "no-store",
+    })
+      .then((response) => response.ok)
+      .catch(() => false);
 
   const tokenReady = window.pkmsToken
-    .resolve(location.search, "caches" in window ? caches : null)
+    .resolve(location.search, "caches" in window ? caches : null, validateUrlToken)
     .then((resolved) => {
-      if (!TOKEN) TOKEN = resolved;
+      TOKEN = resolved;
 
       if (TOKEN && "caches" in window) {
         caches
           .open(window.pkmsToken.AUTH_CACHE)
           .then((c) => c.put(window.pkmsToken.TOKEN_PATH, new Response(TOKEN)))
+          .then(() => dropTokenFromAddress())
           .catch(() => {});
       }
     });

@@ -11,6 +11,13 @@
     </div>
     {% endif %}
 
+    {% if today.keep_stall %}
+    <p class="stall" id="keep-stall">
+        Google Keep hasn't synced{% if today.keep_stall.since %} since {{ today.keep_stall.since | longdate }}{% endif %}.
+        New notes are safe in Keep. To reconnect it, follow <code>docs/keep-setup.md</code>.
+    </p>
+    {% endif %}
+
     <p class="lede" id="lede">
         {%- if not lead -%}
             Nothing is asking for you right now.

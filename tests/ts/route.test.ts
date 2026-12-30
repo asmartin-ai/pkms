@@ -138,6 +138,24 @@ describe("archive routing", () => {
     ]);
   });
 
+  test("mail waits untouched while email is turned off, and other sources still move", async () => {
+    const { root, vault } = fixture();
+    const tuning = join(root, "tuning.json");
+    writeFileSync(tuning, JSON.stringify({ email: { enabled: false } }));
+    const mail = archive(vault, "waiting");
+    const note = archive(vault, "note", { source: "keep", keep_pinned: "true" });
+
+    const off = await runRouter(root, vault, { now });
+
+    expect(off.items.map((item) => item.sourceNote)).toEqual([note.relativePath]);
+    expect(readSource(vault, mail.relativePath).data.route).toBe("pending");
+
+    writeFileSync(tuning, JSON.stringify({ email: { enabled: true } }));
+    const on = await runRouter(root, vault, { now });
+
+    expect(on.items.map((item) => item.sourceNote)).toEqual([mail.relativePath]);
+  });
+
   test("dry-run previews newly learned preferences without changing any local file", async () => {
     const { root, vault } = fixture();
     const tuning = TuningSchema.parse({ email: { noise_senders: ["alex@example.test"] } });

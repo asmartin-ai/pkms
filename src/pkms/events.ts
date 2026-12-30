@@ -218,7 +218,10 @@ export function detectSourceFeedback(root: string, vault: string, routedPaths?: 
             );
 
     const candidates = routed.filter(
-      (item) => item.data.inbox_note && !existsSync(resolve(vault, item.data.inbox_note)),
+      (item) =>
+        item.data.route === "routed" &&
+        item.data.inbox_note &&
+        !existsSync(resolve(vault, item.data.inbox_note)),
     );
 
     if (!candidates.length) return { folded, dismissed };
@@ -240,6 +243,7 @@ export function detectSourceFeedback(root: string, vault: string, routedPaths?: 
 
     const locations = new Map<string, string>();
     const stack = [resolve(vault)];
+    let inboxScanned = false;
 
     while (stack.length) {
       const dir = stack.pop()!;
@@ -250,8 +254,10 @@ export function detectSourceFeedback(root: string, vault: string, routedPaths?: 
 
         if (rel === "sources") continue;
 
-        if (entry.isDirectory()) stack.push(path);
-        else if (entry.isFile() && entry.name.endsWith(".md")) {
+        if (entry.isDirectory()) {
+          stack.push(path);
+          inboxScanned ||= rel === "inbox";
+        } else if (entry.isFile() && entry.name.endsWith(".md")) {
           const linked = SourceLinkSchema.safeParse(loadPost(readText(path)).data);
           const sourceNote = linked.success ? linked.data.source_note : undefined;
 
@@ -267,7 +273,7 @@ export function detectSourceFeedback(root: string, vault: string, routedPaths?: 
       if (reported.has(item.relativePath)) continue;
       const path = locations.get(item.relativePath);
 
-      if (path?.startsWith("inbox/")) continue;
+      if (path?.startsWith("inbox/") || (!path && !inboxScanned)) continue;
       const kind = path ? "folded" : "dismissed";
       const payload: EventPayload = { source_note: item.relativePath };
 

@@ -1,4 +1,4 @@
-const CACHE = "pkms-shell-v12";
+const CACHE = "pkms-shell-v13";
 
 const AUTH_CACHE = "pkms-auth";
 
@@ -52,7 +52,13 @@ async function replayShareWithToken(request) {
 
   const replayed = await fetch(new Request(request, { headers, redirect: "follow" }));
 
-  if (replayed.redirected) return Response.redirect(replayed.url, 303);
+  if (replayed.redirected) {
+    const target = new URL(replayed.url);
+
+    target.searchParams.delete("token");
+
+    return Response.redirect(target.toString(), 303);
+  }
 
   return replayed;
 }
@@ -62,9 +68,15 @@ self.addEventListener("fetch", (e) => {
 
   if (e.request.method === "POST" && url.pathname === "/web/share") {
     const origin = e.request.headers.get("origin");
+    let sameOrigin = origin !== "null" && e.request.headers.get("sec-fetch-site") !== "cross-site";
 
-    const sameOrigin =
-      origin === null || origin === "null" || new URL(origin).origin === self.location.origin;
+    if (sameOrigin && origin !== null) {
+      try {
+        sameOrigin = new URL(origin).origin === self.location.origin;
+      } catch {
+        sameOrigin = false;
+      }
+    }
 
     e.respondWith(
       sameOrigin

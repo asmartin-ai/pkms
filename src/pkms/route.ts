@@ -406,6 +406,7 @@ async function routeBatch(
 
   const failures = loadRetryState(root);
   const pending = listSources(vault, { route: "pending", source: options.source });
+  const wanted = (item: SourceItem) => item.data.source !== "email" || tuning.email.enabled;
 
   const holdBack = new Set(
     pending
@@ -418,7 +419,7 @@ async function routeBatch(
   );
 
   const batch = pending
-    .filter((item) => !holdBack.has(item.relativePath))
+    .filter((item) => wanted(item) && !holdBack.has(item.relativePath))
     .slice(0, options.limit ?? (backend.name === "rules" ? undefined : tuning.route_batch_size));
 
   try {

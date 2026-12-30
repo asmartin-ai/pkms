@@ -68,6 +68,7 @@ const TodayViewSchema = z.object({
   next_actions: z.array(NextActionSchema),
   more_notes: z.number(),
   snoozed: z.array(z.object({ note: z.string(), title: z.string() })),
+  keep_stall: z.object({ since: z.string().nullable() }).nullable(),
 }) satisfies z.ZodType<TodayView>;
 
 const ReadingItemsSchema = z.array(
@@ -1339,7 +1340,8 @@ describe("HX-Request POST negotiation (T10)", () => {
   });
 
   test("open-note without hx-request returns JSON", async () => {
-    const { s, base } = srv();
+    const opened: string[] = [];
+    const { s, base } = srv({ openNoteFile: (p) => opened.push(p) });
 
     try {
       const r = await fetch(`${base}/api/open-note?token=${TOKEN}`, {
@@ -1350,6 +1352,7 @@ describe("HX-Request POST negotiation (T10)", () => {
 
       expect(r.status).toBe(200);
       expect(await r.json()).toEqual({ ok: true, path: "resources/beta.md" });
+      expect(opened).toEqual([join(vault, "resources", "beta.md")]);
     } finally {
       s.stop(true);
     }
@@ -1411,8 +1414,8 @@ describe("share target (POST /web/share)", () => {
     const r = await post(base, form);
 
     expect(r.status).toBe(303);
-    expect(r.headers.get("Location")).toContain("saved=share");
-    expect(r.headers.get("Location")).toContain(`token=${TOKEN}`);
+    expect(r.headers.get("Location")).toBe("/web/?saved=share");
+    expect(r.headers.get("Location")).not.toContain("token=");
     const text = noteText();
 
     expect(text).toContain("source: share");

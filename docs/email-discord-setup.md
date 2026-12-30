@@ -3,10 +3,13 @@
 Code is merged and tested; these are the only manual steps. Both ramps are
 idempotent — safe to run repeatedly, nothing is archived or captured twice. They
 register in `src/pkms/ramps/index.ts` (see `src/pkms/ramp.ts` for the contract);
-`pkms ingest` lists every registered ramp. Keep and WhatsApp are separate
-ramps — see `docs/keep-setup.md` and `docs/whatsapp-setup.md`.
+`pkms ingest` lists every registered ramp. Keep is a separate ramp — see
+`docs/keep-setup.md`.
 
 ## Gmail archive (whole inbox, IMAP IDLE)
+
+**Off for now.** `email.enabled` in `tuning.json` is `false`, so no mail is read
+and archived mail that still waits is not routed. Set it to `true` to use this ramp.
 
 Every message that arrives in the Gmail **inbox** after go-live is archived in
 PKMS and searchable; the rules router (README → Routing archived sources) puts

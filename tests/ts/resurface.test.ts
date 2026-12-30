@@ -82,6 +82,79 @@ describe("resurface", () => {
     expect(titles.has("Active Project")).toBe(false);
   });
 
+  test("a folder-qualified link credits that note, not another with the same name", () => {
+    const { vault, indexDir } = garden;
+    const old = { created: "2026-05-01" };
+    writeNote(join(vault, "resources", "plan.md"), "The linked plan\n", { title: "Right", ...old });
+    writeNote(join(vault, "somewhere", "plan.md"), "Same name\n", { title: "Namesake", ...old });
+    writeNote(join(vault, "projects", "garden.md"), "See [[resources/plan]].\n", {
+      title: "Garden",
+      created: "2026-06-10",
+    });
+
+    for (const name of ["one", "two"])
+      writeNote(join(vault, "resources", `${name}.md`), "See [[resources/plan.md]].\n", old);
+    indexVault(vault, indexDir);
+    const db = connect(indexDir);
+    const cards = candidates(db, { today: TODAY, k: 20 });
+    db.close();
+    const right = cards.find((card) => card.path === "resources/plan.md")!;
+    const namesake = cards.find((card) => card.path === "somewhere/plan.md")!;
+    expect(right.why).toBe("links into [[Garden]], where things are moving · linked from 3 notes");
+    expect(namesake.why).toBe("quiet for a while (since 2026-05-01)");
+  });
+
+  test("a bare link that several notes could answer credits none of them", () => {
+    const { vault, indexDir } = garden;
+
+    for (const folder of ["resources", "somewhere"])
+      writeNote(join(vault, folder, "plan.md"), "A plan\n", { created: "2026-05-01" });
+    writeNote(join(vault, "projects", "garden.md"), "See [[plan]].\n", { created: "2026-06-10" });
+    indexVault(vault, indexDir);
+    const db = connect(indexDir);
+    const cards = candidates(db, { today: TODAY, k: 20 });
+    db.close();
+
+    expect(cards.filter((card) => card.path.endsWith("/plan.md")).map((card) => card.why)).toEqual([
+      "quiet for a while (since 2026-05-01)",
+      "quiet for a while (since 2026-05-01)",
+    ]);
+  });
+
+  test("a reason gives the path when the active note's title would name another note", () => {
+    const { vault, indexDir } = garden;
+
+    for (const folder of [".", "projects"])
+      writeNote(join(vault, folder, "Plan.md"), "Moving\n", {
+        title: "Plan",
+        created: "2026-06-10",
+      });
+    const old = { created: "2026-05-01" };
+    writeNote(join(vault, "resources", "to-nested.md"), "See [[projects/Plan]].\n", old);
+    writeNote(join(vault, "resources", "to-root.md"), "See [[Plan]].\n", old);
+    indexVault(vault, indexDir);
+    const db = connect(indexDir);
+    const cards = candidates(db, { today: TODAY, k: 20 });
+    db.close();
+    const why = (path: string) => cards.find((card) => card.path === path)!.why;
+    expect(why("resources/to-nested.md")).toStartWith("links into [[projects/Plan]],");
+    expect(why("resources/to-root.md")).toStartWith("links into [[Plan]],");
+  });
+
+  test("an active note does not hide an old note with the same name", () => {
+    const { vault, indexDir } = garden;
+    writeNote(join(vault, "resources", "active.md"), "An old idea\n", {
+      title: "Old Namesake",
+      created: "2026-01-01",
+    });
+    indexVault(vault, indexDir);
+    const db = connect(indexDir);
+    const titles = candidates(db, { today: TODAY, k: 20 }).map((card) => card.title);
+    db.close();
+    expect(titles).toContain("Old Namesake");
+    expect(titles).not.toContain("Active Project");
+  });
+
   test("offered card rests then question varies", () => {
     const db = connect(garden.indexDir);
     const first = candidates(db, { today: TODAY })[0]!;
@@ -120,6 +193,15 @@ describe("resurface", () => {
     expect(text).toContain("resurface: never");
     expect(text).toContain("An old idea");
     db.close();
+  });
+
+  test("let go keeps an opening paragraph that sits between two rules", () => {
+    const path = join(garden.vault, "resources", "ruled.md");
+    writeFileSync(path, "---\nAn opening paragraph\n---\n\nRest of the note\n", "utf8");
+    letGo(garden.vault, "resources/ruled.md");
+    expect(readFileSync(path, "utf8")).toBe(
+      "---\nresurface: never\n---\n\n---\nAn opening paragraph\n---\n\nRest of the note",
+    );
   });
 
   test("let_go dumps sorted block YAML", () => {

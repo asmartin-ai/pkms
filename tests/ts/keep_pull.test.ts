@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { makeServer } from "../../src/pkms/capture_service.ts";
 import { indexVault } from "../../src/pkms/indexer.ts";
 import { ingestKeep } from "../../src/pkms/keep_ingest.ts";
-import { recordKeepFailure, recordKeepPull } from "../../src/pkms/keep_pull.ts";
+import { keepStall, recordKeepFailure, recordKeepPull } from "../../src/pkms/keep_pull.ts";
 import { listSources } from "../../src/pkms/sources.ts";
+import { isoLocalDate } from "../../src/pkms/tasks.ts";
+import { renderToday } from "../../src/pkms/web_shell.ts";
 
 const roots: string[] = [];
 
@@ -23,6 +25,38 @@ function fixture() {
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe("Keep stall notice", () => {
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60_000);
+
+  test("Today says since when Keep stopped, and stops saying it after a good pull", () => {
+    const { root, vault, indexDir } = fixture();
+    recordKeepPull(root, hoursAgo(72));
+    expect(renderToday(vault, indexDir)).not.toContain("keep-stall");
+
+    recordKeepFailure(root);
+    expect(keepStall(root)).toEqual({ since: isoLocalDate(hoursAgo(72)) });
+    expect(renderToday(vault, indexDir)).toContain("Google Keep hasn't synced since");
+
+    recordKeepPull(root);
+    expect(keepStall(root)).toBeNull();
+    expect(renderToday(vault, indexDir)).not.toContain("keep-stall");
+  });
+
+  test("a brief failure after a recent pull stays quiet", () => {
+    const { root } = fixture();
+    recordKeepPull(root, hoursAgo(1));
+    recordKeepFailure(root);
+    expect(keepStall(root)).toBeNull();
+  });
+
+  test("a Keep that never synced is reported without a date", () => {
+    const { root, vault, indexDir } = fixture();
+    recordKeepFailure(root);
+    expect(keepStall(root)).toEqual({ since: null });
+    expect(renderToday(vault, indexDir)).toContain("Google Keep hasn't synced.");
+  });
 });
 
 describe("Keep pull-on-open", () => {

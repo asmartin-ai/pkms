@@ -86,12 +86,17 @@ const AuthRequestSchema = z.object({
   accountType: z.string(),
   Email: z.string(),
   has_permission: z.number(),
-  EncryptedPasswd: z.string(),
+  EncryptedPasswd: z.string().optional(),
+  add_account: z.number().optional(),
+  ACCESS_TOKEN: z.number().optional(),
+  Token: z.string().optional(),
   service: z.string(),
   source: z.string(),
   androidId: z.string(),
-  app: z.string(),
+  app: z.string().optional(),
   client_sig: z.string(),
+  callerSig: z.string().optional(),
+  droidguard_results: z.string().optional(),
   device_country: z.string(),
   operatorCountry: z.string(),
   lang: z.string(),
@@ -142,7 +147,9 @@ async function performAuthRequest(
     if (resp.ok) return parseAuthResponse(await resp.text());
 
     if (resp.status < 500 || attempt >= AUTH_RETRY_CNT) {
-      throw new LoginException(`auth HTTP ${resp.status}`);
+      const reason = parseAuthResponse(await resp.text()).get("Error");
+
+      throw new LoginException(`auth HTTP ${resp.status}${reason ? ` ${reason}` : ""}`);
     }
 
     await Bun.sleep(1_000 * 2 ** attempt);
@@ -177,6 +184,42 @@ async function performOAuth(
     fetchImpl,
     authUrl,
   );
+}
+
+export async function exchangeSignInToken(
+  email: string,
+  signInToken: string,
+  options: Pick<KeepTransportOptions, "fetch" | "authUrl"> = {},
+): Promise<string> {
+  const response = await performAuthRequest(
+    {
+      accountType: "HOSTED_OR_GOOGLE",
+      Email: email,
+      has_permission: 1,
+      add_account: 1,
+      ACCESS_TOKEN: 1,
+      Token: signInToken,
+      service: "ac2dm",
+      source: "android",
+      androidId: randomBytes(8).toString("hex"),
+      device_country: "us",
+      operatorCountry: "us",
+      lang: "en",
+      sdk_version: 17,
+      google_play_services_version: 240913000,
+      client_sig: CLIENT_SIG,
+      callerSig: CLIENT_SIG,
+      droidguard_results: "dummy123",
+    },
+    options.fetch ?? fetch,
+    options.authUrl ?? AUTH_URL,
+  );
+
+  const masterToken = response.get("Token");
+
+  if (!masterToken) throw new LoginException(response.get("Error") ?? "no master token returned");
+
+  return masterToken;
 }
 
 const RETRY_CNT = 2;
@@ -678,6 +721,10 @@ class KeepRoot extends KeepNode {
   }
 }
 
+export const KEEP_PLACES = ["active", "archived", "trashed"] as const;
+
+export type KeepPlace = (typeof KEEP_PLACES)[number];
+
 abstract class TopLevelNode extends KeepNode {
   archived = false;
   pinned = false;
@@ -712,6 +759,55 @@ abstract class TopLevelNode extends KeepNode {
 
   trash(): void {
     this.timestamps.trashed = new Date();
+  }
+
+  get place(): KeepPlace {
+    if (this.trashed) return "trashed";
+
+    return this.archived ? "archived" : "active";
+  }
+
+  moveTo(place: KeepPlace): void {
+    if (place === this.place) return;
+
+    if (place === "trashed") {
+      this.trash();
+
+      return;
+    }
+
+    if (this.trashed) this.timestamps.trashed = new Date(0);
+    this.archived = place === "archived";
+
+    if (this.archived) this.pinned = false;
+    this.touch();
+  }
+
+  get labelIds(): string[] {
+    return (isJsonArray(this.wire.labelIds) ? this.wire.labelIds : []).flatMap((entry) =>
+      isJsonObject(entry) && !entry.deleted ? (jsonString(entry.labelId) ?? []) : [],
+    );
+  }
+
+  get checklist(): ListItem[] {
+    return [];
+  }
+
+  tick(itemId: string, checked: boolean): boolean {
+    const item = this.checklist.find((entry) => entry.id === itemId);
+
+    if (item === undefined) return false;
+
+    if (item.checked !== checked) {
+      item.checked = checked;
+      item.touch(true);
+    }
+
+    return true;
+  }
+
+  get attachments(): KeepBlob[] {
+    return this.blobs.filter((blob) => !blob.deleted);
   }
 
   get blobs(): KeepBlob[] {
@@ -826,7 +922,7 @@ class KeepList extends TopLevelNode {
     super(id, "LIST");
   }
 
-  private get items(): ListItem[] {
+  override get checklist(): ListItem[] {
     return KeepList.sortedItems(
       this.childNodes.filter(
         (child): child is ListItem => child instanceof ListItem && !child.deleted,
@@ -835,7 +931,7 @@ class KeepList extends TopLevelNode {
   }
 
   override get text(): string {
-    return this.items.map((item) => `${item}`).join("\n");
+    return this.checklist.map((item) => `${item}`).join("\n");
   }
 
   static sortedItems(items: ListItem[]): ListItem[] {
@@ -848,9 +944,9 @@ class KeepList extends TopLevelNode {
         const av = aKey[i];
         const bv = bKey[i];
 
-        if (av === undefined) return 1;
+        if (av === undefined) return -1;
 
-        if (bv === undefined) return -1;
+        if (bv === undefined) return 1;
 
         if (av !== bv) return bv - av;
       }
@@ -1011,6 +1107,12 @@ export class Keep {
     if (root === undefined) return [];
 
     return root.childNodes.filter((child): child is TopLevelNode => child instanceof TopLevelNode);
+  }
+
+  labelNames(): Map<string, string> {
+    return new Map(
+      this.labelWire.map((label) => [jsonString(label.mainId) ?? "", jsonString(label.name) ?? ""]),
+    );
   }
 
   async getMediaLink(image: KeepImage): Promise<string> {

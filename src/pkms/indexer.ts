@@ -1,10 +1,9 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import type { SQLQueryBindings } from "bun:sqlite";
 import { z } from "zod";
 import * as yaml from "js-yaml";
-import { connect, FTS_TRIGGERS } from "./db.ts";
+import { connect, FTS_TRIGGERS, type DB } from "./db.ts";
 import { detectSourceFeedback } from "./events.ts";
 import { extractLinks } from "./linker.ts";
 import { extractTasks, isoLocalDate } from "./tasks.ts";
@@ -41,11 +40,13 @@ export type FrontmatterValue =
 
 export type Frontmatter = z.infer<typeof FrontmatterSchema>;
 
-function parseYaml(s: string): Frontmatter {
-  const parsed: unknown = yaml.load(s, { schema: yaml.CORE_SCHEMA, json: true });
-  const result = FrontmatterSchema.safeParse(parsed);
+function parseYaml(s: string): Frontmatter | null {
+  const documents: unknown[] = yaml.loadAll(s, { schema: yaml.CORE_SCHEMA, json: true });
 
-  return result.success ? result.data : {};
+  if (documents.length > 1) return null;
+  const result = FrontmatterSchema.safeParse(documents[0] ?? {});
+
+  return result.success ? result.data : null;
 }
 
 export function loadPost(text: string) {
@@ -61,8 +62,10 @@ export function loadPost(text: string) {
   const first = matches[0]!;
   const second = matches[1]!;
   const fm = body.slice(first.index! + first[0].length, second.index!);
-  const rawContent = body.slice(second.index! + second[0].length);
+  const data = parseYaml(fm);
 
+  if (data === null) return { data: {}, content: stripped, contentOffset: strippedOffset };
+  const rawContent = body.slice(second.index! + second[0].length);
   const content = pyStrip(rawContent);
 
   const contentOffset =
@@ -72,7 +75,7 @@ export function loadPost(text: string) {
     second[0].length +
     (content ? rawContent.indexOf(content) : rawContent.length);
 
-  return { data: parseYaml(fm), content, contentOffset };
+  return { data, content, contentOffset };
 }
 
 function nowIso(): string {
@@ -163,32 +166,83 @@ function stemOf(path: string): string {
   return basename(path).replace(/\.md$/i, "");
 }
 
+export const PARSER_VERSION = 1;
+
 export interface IndexStats {
   notes: number;
   links: number;
   tasks: number;
 }
 
+export interface IndexOptions {
+  verbose?: boolean;
+  force?: boolean;
+}
+
 export function indexVault(
   vaultRoot: string,
   indexDir: string,
-  opts: { verbose?: boolean } = {},
+  opts: IndexOptions = {},
 ): IndexStats {
-  const verbose = opts.verbose ?? false;
   const db = connect(indexDir);
-  const stats: IndexStats = { notes: 0, links: 0, tasks: 0 };
+  let result: { stats: IndexStats; routedSources: string[] };
+
+  try {
+    result = db.transaction(() => refreshIndex(db, vaultRoot, opts)).immediate();
+  } finally {
+    db.close();
+  }
+
+  detectSourceFeedback(dirname(resolve(vaultRoot)), vaultRoot, result.routedSources);
+
+  return result.stats;
+}
+
+interface IndexedNote {
+  path: string;
+  source_hash: string;
+  parser_version: number | null;
+}
+
+function refreshIndex(db: DB, vaultRoot: string, { verbose = false, force = false }: IndexOptions) {
+  const files = walkMdFiles(vaultRoot);
+
+  const indexed = db
+    .query<IndexedNote, []>(
+      `SELECT n.path, n.source_hash, p.parser_version
+       FROM notes n LEFT JOIN parsed_notes p ON p.path = n.path`,
+    )
+    .all();
+
+  if (files.length === 0 && indexed.length > 0 && !force) {
+    throw new Error(
+      `No Markdown files in ${vaultRoot}, but the index holds ${indexed.length} notes. ` +
+        "Nothing was removed; check that the vault is mounted, or run pkms index --force if it is meant to be empty.",
+    );
+  }
+
+  const currentHashes = new Map<string, string>();
+
+  for (const note of force ? [] : indexed) {
+    if (note.parser_version === PARSER_VERSION) currentHashes.set(note.path, note.source_hash);
+  }
+
+  const rebuildAll = currentHashes.size === 0;
   const seen = new Set<string>();
-  const routedSources: string[] = [];
-  const today = isoLocalDate(new Date());
+  let readable = 0;
+  let unchanged = 0;
 
   const insertNote = db.query(
-    `INSERT INTO notes (path, title, created, modified, tags, content, indexed_at, source_hash)
+    `INSERT INTO notes
+       (path, title, created, modified, tags, content, indexed_at, source_hash)
      VALUES (?,?,?,?,?,?,?,?)
      ON CONFLICT(path) DO UPDATE SET
        title=excluded.title, created=excluded.created,
        modified=excluded.modified, tags=excluded.tags,
        content=excluded.content, indexed_at=excluded.indexed_at, source_hash=excluded.source_hash`,
   );
+
+  const markParsed = db.query("INSERT INTO parsed_notes (path, parser_version) VALUES (?,?)");
 
   const deleteLinks = db.query("DELETE FROM links WHERE source=?");
   const insertLink = db.query("INSERT OR IGNORE INTO links (source, target) VALUES (?,?)");
@@ -200,110 +254,122 @@ export function indexVault(
      VALUES (?,?,?,?,?,?,?,?,?)`,
   );
 
-  const insertSeen = db.query(
-    "INSERT OR IGNORE INTO task_seen (note_path, hash, first_seen) VALUES (?,?,?)",
+  const deleteNote = db.query("DELETE FROM notes WHERE path=?");
+  const deleteRoute = db.query("DELETE FROM source_routes WHERE path=?");
+
+  const insertRoute = db.query(
+    `INSERT INTO source_routes (path, route) VALUES (?,?)
+     ON CONFLICT(path) DO UPDATE SET route=excluded.route`,
   );
 
-  const run = db.transaction((): void => {
+  if (rebuildAll) {
     db.exec(
       "DROP TRIGGER IF EXISTS notes_ai; DROP TRIGGER IF EXISTS notes_ad; DROP TRIGGER IF EXISTS notes_au",
     );
-    db.exec("DELETE FROM source_routes");
-    const insertSourceRoute = db.query("INSERT INTO source_routes (path, route) VALUES (?, ?)");
+  }
 
-    for (const mdPath of walkMdFiles(vaultRoot)) {
-      const rel = relative(vaultRoot, mdPath).replace(/\\/g, "/");
-      let post: { data: Frontmatter; content: string };
-      let sourceHash: string;
+  for (const mdPath of files) {
+    const rel = relative(vaultRoot, mdPath).replace(/\\/g, "/");
+    let post: { data: Frontmatter; content: string };
+    let sourceHash: string;
+    seen.add(rel);
 
-      try {
-        const raw = decodeFatal(mdPath);
-        post = loadPost(raw);
-        sourceHash = createHash("sha256").update(raw).digest("hex");
-      } catch {
-        console.log(`  skipped (unreadable): ${rel}`);
-        seen.add(rel);
+    try {
+      const raw = decodeFatal(mdPath);
+      sourceHash = createHash("sha256").update(raw).digest("hex");
+
+      if (currentHashes.get(rel) === sourceHash) {
+        readable += 1;
+        unchanged += 1;
         continue;
       }
 
-      seen.add(rel);
-      const content = post.content;
-      const meta = post.data;
-      const isSource = rel.startsWith("sources/");
-      const route = meta.route === "routed" ? "routed" : "pending";
+      post = loadPost(raw);
+    } catch {
+      console.log(`  skipped (unreadable): ${rel}`);
+      continue;
+    }
 
-      if (isSource) {
-        insertSourceRoute.run(rel, route);
+    const content = post.content;
+    const meta = post.data;
+    const isSource = rel.startsWith("sources/");
+    const route = meta.route === "routed" ? "routed" : "pending";
 
-        if (route === "routed") routedSources.push(rel);
-      }
+    if (isSource) insertRoute.run(rel, route);
 
-      const title = String(meta.title || stemOf(mdPath));
-      const tags = jsonDumps(meta.tags || []);
-      const created = meta.created === null ? "None" : String(meta.created ?? "");
-      const modified = meta.modified === null ? "None" : String(meta.modified ?? "");
+    const title = String(meta.title || stemOf(mdPath));
+    const tags = jsonDumps(meta.tags || []);
+    const created = meta.created === null ? "None" : String(meta.created ?? "");
+    const modified = meta.modified === null ? "None" : String(meta.modified ?? "");
 
-      insertNote.run(
+    insertNote.run(
+      rel,
+      title,
+      created,
+      modified,
+      tags,
+      content.startsWith("\ufeff") ? "\ufeff" + content : content,
+      nowIso(),
+      sourceHash,
+    );
+
+    deleteLinks.run(rel);
+
+    for (const target of extractLinks(content)) insertLink.run(rel, target);
+
+    deleteTasks.run(rel);
+
+    for (const t of isSource && route !== "routed" ? [] : extractTasks(content)) {
+      insertTask.run(
         rel,
-        title,
-        created,
-        modified,
-        tags,
-        content.startsWith("\ufeff") ? "\ufeff" + content : content,
-        nowIso(),
-        sourceHash,
+        t.line,
+        t.text,
+        t.done ? 1 : 0,
+        t.state,
+        t.size,
+        t.first_action,
+        t.done_when,
+        t.hash,
       );
-
-      deleteLinks.run(rel);
-
-      for (const target of extractLinks(content)) {
-        insertLink.run(rel, target);
-        stats.links += 1;
-      }
-
-      deleteTasks.run(rel);
-
-      for (const t of isSource && route !== "routed" ? [] : extractTasks(content)) {
-        insertTask.run(
-          rel,
-          t.line,
-          t.text,
-          t.done ? 1 : 0,
-          t.state,
-          t.size,
-          t.first_action,
-          t.done_when,
-          t.hash,
-        );
-        insertSeen.run(rel, t.hash, today);
-        stats.tasks += 1;
-      }
-
-      stats.notes += 1;
-
-      if (verbose) console.log(`  indexed ${rel}`);
     }
 
-    const allNotes = db.query<{ path: string }, SQLQueryBindings[]>("SELECT path FROM notes").all();
+    markParsed.run(rel, PARSER_VERSION);
+    readable += 1;
 
-    for (const row of allNotes) {
-      if (!seen.has(row.path)) {
-        db.query("DELETE FROM notes WHERE path=?").run(row.path);
-        deleteLinks.run(row.path);
-        deleteTasks.run(row.path);
+    if (verbose) console.log(`  indexed ${rel}`);
+  }
 
-        if (verbose) console.log(`  removed ${row.path}`);
-      }
-    }
+  for (const { path } of indexed) {
+    if (seen.has(path)) continue;
+    deleteNote.run(path);
+    deleteLinks.run(path);
+    deleteTasks.run(path);
+    deleteRoute.run(path);
 
+    if (verbose) console.log(`  removed ${path}`);
+  }
+
+  if (rebuildAll) {
     db.exec("INSERT INTO notes_fts(notes_fts) VALUES('rebuild')");
     db.exec(FTS_TRIGGERS);
-  });
+  }
 
-  run();
+  if (verbose && unchanged > 0) console.log(`  unchanged: ${unchanged}`);
 
-  db.close();
-  detectSourceFeedback(dirname(resolve(vaultRoot)), vaultRoot, routedSources);
+  db.query(
+    "INSERT OR IGNORE INTO task_seen (note_path, hash, first_seen) SELECT note_path, hash, ? FROM tasks",
+  ).run(isoLocalDate(new Date()));
 
-  return stats;
+  const totals = db
+    .query<Omit<IndexStats, "notes">, []>(
+      "SELECT (SELECT COUNT(*) FROM links) AS links, (SELECT COUNT(*) FROM tasks) AS tasks",
+    )
+    .get()!;
+
+  const routedSources = db
+    .query<{ path: string }, []>("SELECT path FROM source_routes WHERE route='routed'")
+    .all()
+    .map((row) => row.path);
+
+  return { stats: { notes: readable, ...totals }, routedSources };
 }

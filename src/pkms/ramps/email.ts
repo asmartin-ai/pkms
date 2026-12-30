@@ -1,8 +1,11 @@
 import { ingestEmailOnce, renderEmailReport } from "../email_ingest.ts";
 import { imapEndpoint } from "../imap.ts";
 import type { InputRamp, RampContext, RampReport } from "../ramp.ts";
+import { loadTuning } from "../route_rules.ts";
 
 export const EMAIL_RAMP_NAME = "email";
+
+export const EMAIL_OFF = "email is turned off (email.enabled in tuning.json)";
 
 export const emailRamp: InputRamp = {
   name: EMAIL_RAMP_NAME,
@@ -10,6 +13,7 @@ export const emailRamp: InputRamp = {
   setupDoc: "docs/email-discord-setup.md",
   secrets: ["email-address", "email-app-password"],
   async pull(ctx: RampContext): Promise<RampReport> {
+    if (!loadTuning(ctx.root).email.enabled) return { captured: 0, skipped: 0, line: EMAIL_OFF };
     const address = ctx.readSecret("email-address");
     const password = ctx.readSecret("email-app-password");
 

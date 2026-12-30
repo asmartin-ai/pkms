@@ -177,6 +177,7 @@ describe("local semantic evidence", () => {
 
     expect(rows.mode).toBe("hybrid");
     expect(rows.evidence[0]?.ref).toBe("moved.md");
+    writeNote(join(fx.vault, "blank.md"), "");
     unlinkSync(join(fx.vault, "moved.md"));
     expect(
       (await retrieveEvidence("retention", fx.vault, fx.indexDir, { semantic: true, embed }))

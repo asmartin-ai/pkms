@@ -1,11 +1,12 @@
 import type { SQLQueryBindings } from "bun:sqlite";
 import { z } from "zod";
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { inboxCount } from "./capture.ts";
 import { connect } from "./db.ts";
 import { BREADCRUMB_HEADING, sectionLines } from "./daily.ts";
 import { loadPost, type Frontmatter } from "./indexer.ts";
+import { keepStall, type KeepStall } from "./keep_pull.ts";
 import { candidates, filterNever, markOffered, type Candidate } from "./resurface.ts";
 import { stemOf } from "./search.ts";
 import { extractTasks, isoLocalDate, nextActionPerNote, snoozedNotes } from "./tasks.ts";
@@ -349,6 +350,7 @@ export interface TodayView {
   next_actions: NextAction[];
   more_notes: number;
   snoozed: SnoozedNote[];
+  keep_stall: KeepStall | null;
 }
 
 export function todayView(
@@ -370,6 +372,7 @@ export function todayView(
     next_actions: actions.slice(0, MAX_NOTES_SHOWN),
     more_notes: Math.max(0, actions.length - MAX_NOTES_SHOWN),
     snoozed: hideSnoozed ? [] : snoozedNotesView(indexDir),
+    keep_stall: keepStall(dirname(vault)),
   };
 }
 

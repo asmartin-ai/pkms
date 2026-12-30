@@ -50,6 +50,13 @@ import {
 } from "./engagement.ts";
 import { loadTuning } from "./route_rules.ts";
 import { renderPlanConfirmed, renderPlanPrompt } from "./web_shell.ts";
+import {
+  SuggestRequestSchema,
+  SuggestUnavailableError,
+  SyncRequestSchema,
+  suggestRoutes,
+  syncBookmarks,
+} from "./x_bookmarks.ts";
 
 export const CAPTURE_PAGE_TEMPLATE = `<!DOCTYPE html>
 <html><head><meta charset="utf-8">
@@ -78,6 +85,57 @@ export const WEB_DIR = resolve(import.meta.dir, "web");
 export const MAX_SHARE_FILES = 10;
 
 export const MAX_SHARE_FILE_BYTES = 20 * 1024 * 1024;
+
+export const MAX_SHARE_BODY_BYTES = MAX_SHARE_FILES * MAX_SHARE_FILE_BYTES + 1024 * 1024;
+
+async function readBodyLimited(req: Request, maxBytes: number): Promise<Uint8Array | null> {
+  if (!req.body) return new Uint8Array();
+
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+      total += value.byteLength;
+
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+
+        return null;
+      }
+
+      chunks.push(value);
+    }
+  } catch {
+    return null;
+  }
+
+  const out = new Uint8Array(total);
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return out;
+}
+
+async function parseShareForm(raw: Uint8Array, contentType: string) {
+  try {
+    return await new Request("http://localhost/share", {
+      method: "POST",
+      headers: contentType ? { "content-type": contentType } : undefined,
+      body: raw,
+    }).formData();
+  } catch {
+    return null;
+  }
+}
 
 function staticContentType(extension: string): string {
   switch (extension) {
@@ -265,9 +323,17 @@ export function makeServer(opts: MakeServerOptions) {
   const sameOrigin = (req: Request, url: URL): boolean => {
     const origin = req.headers.get("origin");
 
-    if (origin === null || origin === "null") return true;
+    if (origin === "null") return false;
 
-    return new URL(origin).origin === url.origin;
+    if (req.headers.get("sec-fetch-site") === "cross-site") return false;
+
+    if (origin === null) return true;
+
+    try {
+      return new URL(origin).origin === url.origin;
+    } catch {
+      return false;
+    }
   };
 
   const isHtmx = (req: Request) => req.headers.get("hx-request") === "true";
@@ -373,7 +439,19 @@ export function makeServer(opts: MakeServerOptions) {
       );
     }
 
-    const form = await req.formData();
+    const declared = Number(req.headers.get("content-length") ?? "");
+
+    if (Number.isFinite(declared) && declared > MAX_SHARE_BODY_BYTES)
+      return send(413, "share payload too large");
+
+    const raw = await readBodyLimited(req, MAX_SHARE_BODY_BYTES);
+
+    if (raw === null) return send(413, "share payload too large");
+
+    const contentType = req.headers.get("content-type") ?? "";
+    const form = await parseShareForm(raw, contentType);
+
+    if (!form) return send(400, "invalid share payload");
 
     const title = String(form.get("title") ?? "")
       .replace(/\r\n/g, "\n")
@@ -432,11 +510,9 @@ export function makeServer(opts: MakeServerOptions) {
     if (!body.trim()) body = "(empty share)";
     writeCapture(body, vault, { source: "share" });
 
-    const token = req.headers.get("x-capture-token") || url.searchParams.get("token") || "";
-
     return new Response(null, {
       status: 303,
-      headers: { Location: `/web/?token=${encodeURIComponent(token)}&saved=share` },
+      headers: { Location: "/web/?saved=share" },
     });
   };
 
@@ -592,8 +668,13 @@ export function makeServer(opts: MakeServerOptions) {
 
     if (action === "not-now") {
       const conn = connect(indexDir);
-      dismiss(conn, safePath);
-      conn.close();
+
+      try {
+        dismiss(conn, safePath);
+      } finally {
+        conn.close();
+      }
+
       emit(root, "resurface_not_now", {
         source: "pkms",
         ref: safePath,
@@ -724,6 +805,34 @@ export function makeServer(opts: MakeServerOptions) {
     return sendJson({ ok: true, path: safePath });
   };
 
+  const handleXBookmarks = async (req: Request, url: URL): Promise<Response> => {
+    if (!authed(req, url)) return ragJson({ error: "Token required" }, 403);
+
+    if (url.pathname === "/api/x-bookmarks/sync") {
+      const parsed = SyncRequestSchema.safeParse(await req.json().catch(() => null));
+
+      if (!parsed.success) return ragJson({ error: "Invalid sync request" }, 400);
+
+      return ragJson(syncBookmarks(root, vaultRoot, parsed.data));
+    }
+
+    if (url.pathname === "/api/x-bookmarks/suggest") {
+      const parsed = SuggestRequestSchema.safeParse(await req.json().catch(() => null));
+
+      if (!parsed.success) return ragJson({ error: "Invalid suggest request" }, 400);
+
+      try {
+        return ragJson({ version: 1, decisions: await suggestRoutes(root, parsed.data.posts) });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+
+        return ragJson({ error: message }, error instanceof SuggestUnavailableError ? 409 : 502);
+      }
+    }
+
+    return ragJson({ error: "Not found" }, 404);
+  };
+
   const fetchHandler = async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
     const path = url.pathname;
@@ -809,6 +918,8 @@ export function makeServer(opts: MakeServerOptions) {
       if (path === "/api/open-note") return handleOpenNote(req, url);
 
       if (path === "/api/plan") return handlePlan(req, url);
+
+      if (path.startsWith("/api/x-bookmarks/")) return handleXBookmarks(req, url);
 
       if (path === "/api/plan-answer") return handlePlanAnswer(req, url);
 

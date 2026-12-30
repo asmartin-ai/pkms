@@ -13,6 +13,7 @@ export const PUBLIC_ALLOWLIST = [
   ".oxfmtrc.json",
   ".oxlintrc.json",
   "bun.lock",
+  "bunfig.toml",
   "package.json",
   "tsconfig.json",
   "bin/pkms",
@@ -24,7 +25,8 @@ export const PUBLIC_ALLOWLIST = [
   "src/**",
   "tests/**",
   ".github/dependabot.yml",
-  ".github/workflows/**",
+  ".github/workflows/check.yml",
+  ".github/workflows/leak-scan.yml",
   "deploy/systemd/**",
   "docs/email-discord-setup.md",
   "docs/firefox-newtab-setup.md",
@@ -33,7 +35,7 @@ export const PUBLIC_ALLOWLIST = [
   "docs/phone-capture-setup.md",
   "docs/phone-pwa-setup.md",
   "docs/publication-safety.md",
-  "docs/whatsapp-setup.md",
+  "docs/x-bookmarks-setup.md",
   "tools/oxlint/anti-slop/**",
   "tools/oxlint/khaos/**",
 ];
@@ -124,11 +126,7 @@ const LOCAL_PATH_RE =
 
 const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 
-const PHONE_JID_RE = /\b(\d+)(?::\d+)?@s\.whatsapp\.net\b/g;
-
-const FICTIONAL_PHONE_RE = /^1555\d{7}$/;
-
-const ROUTE_MODEL_LABEL_RE = /\brules@(?:email|keep|whatsapp)\.[a-z]+(?:-[a-z]+)*\b/g;
+const ROUTE_MODEL_LABEL_RE = /\brules@(?:email|keep)\.[a-z]+(?:-[a-z]+)*\b/g;
 
 const SECRET_ASSIGNMENT_RE =
   /\b([A-Za-z0-9_-]*(?:api[_-]?key|client[_-]?secret|secret|token|cookie|credential|password)[A-Za-z0-9_-]*)\b['"]?[ \t]*[:=][ \t]*(['"]?)([^'"\s#<>;,)}]{12,})/gi;
@@ -303,11 +301,7 @@ export function contentRisks(path: string, text: string): string[] {
       if (!isExampleLocalPath(localPath)) risks.push(`local path: ${localPath}`);
   }
 
-  for (const jid of new Set(Array.from(text.matchAll(PHONE_JID_RE), (match) => match[0])))
-    if (!FICTIONAL_PHONE_RE.test(jid.replace(/[:@].*$/, "")))
-      risks.push(`WhatsApp phone JID: ${jid}`);
-
-  const mailText = text.replace(PHONE_JID_RE, " ").replace(ROUTE_MODEL_LABEL_RE, " ");
+  const mailText = text.replace(ROUTE_MODEL_LABEL_RE, " ");
 
   for (const email of new Set(mailText.match(EMAIL_RE) ?? []))
     if (!isExampleEmail(email)) risks.push(`raw email address: ${email}`);

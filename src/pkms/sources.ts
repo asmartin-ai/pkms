@@ -17,7 +17,7 @@ import { emit } from "./events.ts";
 
 export const SourceSchema = z
   .object({
-    source: z.enum(["email", "keep", "whatsapp"]),
+    source: z.enum(["email", "keep"]),
     source_id: z.string().min(1),
     received_at: z.iso.datetime({ offset: true }),
     route: z.enum(["pending", "routed", "noise", "hold"]),

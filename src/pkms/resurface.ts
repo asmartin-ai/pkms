@@ -3,7 +3,7 @@ import type { SQLQueryBindings } from "bun:sqlite";
 import { join } from "node:path";
 import type { DB } from "./db.ts";
 import { FrontmatterSchema, loadPost, type Frontmatter, type FrontmatterValue } from "./indexer.ts";
-import { stemOf } from "./search.ts";
+import { noteLookup, stemOf } from "./search.ts";
 import { isoLocalDate } from "./tasks.ts";
 import { atomicWrite, readText } from "./textio.ts";
 
@@ -100,38 +100,40 @@ export function candidates(db: DB, opts: { today?: Date; k?: number } = {}): Can
     )
     .all();
 
-  const stemToPath = new Map<string, string>();
-
-  for (const n of notes) stemToPath.set(stemOf(n.path).toLowerCase(), n.path);
-  const activePaths = new Set<string>();
-  const activeTitles = new Map<string, string>();
+  const { linked } = noteLookup(db);
+  const eligible = new Set<string>();
+  const activeNames = new Map<string, string>();
 
   for (const n of notes) {
     const d = noteDate(n);
+    eligible.add(n.path);
 
-    if (d && d >= activeCutoff) {
-      activePaths.add(n.path);
-      activeTitles.set(stemOf(n.path).toLowerCase(), n.title || stemOf(n.path));
-    }
+    if (!d || d < activeCutoff) continue;
+    const title = n.title || stemOf(n.path);
+    const namesAnother = linked(title).some((path) => path !== n.path);
+    activeNames.set(n.path, namesAnother ? n.path.replace(/\.md$/i, "") : title);
   }
 
-  const backlinkDeg = new Map<string, number>();
+  const linkedFrom = new Map<string, Set<string>>();
   const wovenIntoActive = new Map<string, string[]>();
 
   for (const ln of links) {
-    const tgt = ln.target.toLowerCase();
-    backlinkDeg.set(tgt, (backlinkDeg.get(tgt) ?? 0) + 1);
+    const [target, ...others] = linked(ln.target);
 
-    if (activePaths.has(ln.source) && stemToPath.has(tgt)) {
-      const srcStem = stemOf(ln.source).toLowerCase();
-      const key = stemToPath.get(tgt)!;
+    if (target === undefined || others.length > 0 || !eligible.has(target)) continue;
+    const sources = linkedFrom.get(target) ?? new Set();
 
-      if (!wovenIntoActive.has(key)) wovenIntoActive.set(key, []);
-      wovenIntoActive.get(key)!.push(activeTitles.get(srcStem) ?? stemOf(ln.source));
-    } else if (activeTitles.has(tgt)) {
-      if (!wovenIntoActive.has(ln.source)) wovenIntoActive.set(ln.source, []);
-      wovenIntoActive.get(ln.source)!.push(activeTitles.get(tgt)!);
-    }
+    if (sources.has(ln.source)) continue;
+    sources.add(ln.source);
+    linkedFrom.set(target, sources);
+    const sourceName = activeNames.get(ln.source);
+    const name = sourceName ?? activeNames.get(target);
+
+    if (name === undefined) continue;
+    const dormant = sourceName === undefined ? ln.source : target;
+    const woven = wovenIntoActive.get(dormant) ?? [];
+    woven.push(name);
+    wovenIntoActive.set(dormant, woven);
   }
 
   const out: Candidate[] = [];
@@ -152,9 +154,6 @@ export function candidates(db: DB, opts: { today?: Date; k?: number } = {}): Can
 
     const why: string[] = [];
     let score = 0.0;
-    const stem = stemOf(path).toLowerCase();
-
-    if (activeTitles.has(stem)) continue;
     const woven = wovenIntoActive.get(path) ?? [];
 
     if (woven.length > 0) {
@@ -162,7 +161,7 @@ export function candidates(db: DB, opts: { today?: Date; k?: number } = {}): Can
       why.push(`links into [[${woven[0]}]], where things are moving`);
     }
 
-    const deg = backlinkDeg.get(stem) ?? 0;
+    const deg = linkedFrom.get(path)?.size ?? 0;
 
     if (deg >= 2) {
       score += 1.0 + 0.25 * deg;

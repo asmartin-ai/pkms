@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#211b15" />
+    <title>Offline folder · khaos bookmarks</title>
+    <link rel="icon" href="../icon.svg" />
+    <link rel="stylesheet" href="tray.css" />
+  </head>
+  <body>
+    <main class="desk">
+      <header class="lede">
+        <h1 id="lede">Offline folder</h1>
+        <p id="sub"></p>
+      </header>
+
+      <section class="send" aria-label="Sync">
+        <button type="button" class="lamp" id="sync">Sync with khaos</button>
+        <button type="button" class="plain" id="file">Save as a file</button>
+        <p id="status" role="status"></p>
+      </section>
+
+      <section class="sorted" aria-labelledby="sorted-title">
+        <div class="sorted__head">
+          <h2 id="sorted-title">Sorted posts</h2>
+          <label class="pick">
+            <span>Show</span>
+            <select id="show">
+              <option value="waiting">Waiting to sync</option>
+              <option value="auto">Sorted for you</option>
+              <option value="all">Everything</option>
+            </select>
+          </label>
+        </div>
+        <ul id="list"></ul>
+        <button type="button" class="plain" id="more" hidden>Show more</button>
+        <p class="empty" id="empty" hidden></p>
+      </section>
+
+      <aside class="side">
+        <section aria-labelledby="learned-title">
+          <h2 id="learned-title">What it has learned</h2>
+          <p id="learned"></p>
+          <label class="check">
+            <input type="checkbox" id="llm" />
+            <span>
+              Ask a cheap LLM when the local model isn't sure
+              <small>
+                Sends the text of those posts through your PKMS to the model set up there. When this
+                is off, no post is sent to a model.
+              </small>
+            </span>
+          </label>
+        </section>
+
+        <section aria-labelledby="link-title">
+          <h2 id="link-title">khaos connection</h2>
+          <form id="link">
+            <label for="url">PKMS link, with its token</label>
+            <input
+              id="url"
+              type="password"
+              inputmode="url"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="http://localhost:8765/web/?token=YOUR_TOKEN"
+              required
+            />
+            <button type="submit" class="plain">Save connection</button>
+          </form>
+          <label class="check">
+            <input type="checkbox" id="auto-sync" />
+            <span>Sync on its own every 15 minutes</span>
+          </label>
+        </section>
+      </aside>
+    </main>
+    <script type="module" src="tray.js"></script>
+  </body>
+</html>

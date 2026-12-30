@@ -48,7 +48,7 @@ reads `.zip` files only, so unpack and re-zip a `.tgz` export first.
 ## Path 2 — Live Bun-native sync
 
 The incremental capture path uses PKMS's Bun-native Keep transport. It needs
-a **master token** extracted once from an Android device with Keep logged in.
+a **master token**, made once from a Google sign-in in your browser.
 The token has account-wide access: treat it like the capture token and store
 it only in `.secrets/`, which is gitignored.
 
@@ -59,20 +59,33 @@ it only in `.secrets/`, which is gitignored.
 2. Sign in and accept the consent screen. The page may remain on a spinner.
 3. Open DevTools → Application → Cookies → `https://accounts.google.com`;
    copy the `oauth_token` cookie (starts with `oauth2_4/`).
-4. Use a trusted one-time Android OAuth token-exchange tool to exchange that
-   OAuth token for a Keep master token. Use a 16-hex-character Android ID.
-   The returned master token starts with `aas_et/`. PKMS does not store or
-   derive this token; its Bun transport uses it to authenticate directly.
 
-### 2. Store it
+### 2. Exchange and store it
+
+The `oauth_token` works once. Paste it at the prompt:
 
 ```sh
-mkdir -p .secrets
-printf %s 'you@example.com' > .secrets/keep-email
-printf %s 'aas_et/...' > .secrets/keep-master-token
+read -rs -p "oauth_token: " T && printf %s "$T" | pkms keep connect --email you@example.com; unset T
 ```
 
-Never commit or share either file.
+This exchanges it for a master token, checks that Keep accepts it, and saves both
+`keep-email` and `keep-master-token` in `.secrets/`, readable only by you. If Google
+refuses, the token you already had is left alone.
+
+On a machine that uses the [system units](../deploy/systemd-vps/), the token is an
+encrypted credential instead. To replace a revoked token there, run this as root and paste
+the new token at the prompt:
+
+```sh
+systemd-ask-password -n "Keep master token:" | systemd-creds encrypt --name=keep-master-token - /etc/pkms/creds/keep-master-token.cred
+```
+
+Then pull once and read the result:
+
+```sh
+systemctl start pkms-keep.service
+journalctl -u pkms-keep.service -n 5 -o cat
+```
 
 ### 3. First pull
 
@@ -99,6 +112,9 @@ two minutes old. The HTTP response does not await it; bulk work runs in a separa
 Bun process. Repeated opens share one worker, and a cross-process lock prevents a
 timer/manual pull from overlapping ingestion. Background errors are logged.
 
+When pulls keep failing for more than six hours, Today and `pkms today` say since
+when Keep hasn't synced. The line goes away after the next successful pull.
+
 ### 4. Linux user services — operator installation
 
 The checked-in [user units](../deploy/systemd/) are not installed or enabled by
@@ -124,8 +140,8 @@ systemctl --user enable --now pkms-keep.timer
 The calendar timer runs every ten minutes and catches up after downtime through
 `Persistent=true`. Its installed calendar controls scheduling; changing
 `keep_poll_minutes` in tuning alone does not rewrite the installed timer.
-Gmail and WhatsApp service definitions share the environment file but are installed
-separately after their account setup.
+Gmail's service definition uses the same environment file but is installed separately
+after its account setup.
 
 Unit behavior follows the official [command expansion](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html#Command%20Lines),
 [environment-file](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#EnvironmentFile=)
@@ -138,6 +154,13 @@ After the first pull works, register the background pull (every four hours):
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\register-keep-pull.ps1
 ```
+
+### 6. Let another app use Keep
+
+`pkms keep sync` reads `{"changes": [{"id", "to", "digest"}], "ticks": [{"id", "item", "checked"}]}`
+on standard input, ticks those checklist items, moves those notes to `active`, `archived` or `trashed`, and prints every note as JSON. It refuses to trash a
+note that has attachments or whose text no longer matches `digest`. Khaos (content-hoarder) uses
+it; the exact fields are in `src/pkms/keep_remote.ts`.
 
 ## Path 3 — Destructive sweep
 

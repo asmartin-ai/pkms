@@ -67,6 +67,7 @@ const stubToday = {
   next_actions: [],
   more_notes: 0,
   snoozed: [],
+  keep_stall: null,
 } satisfies TodayView;
 
 describe("renderToday", () => {

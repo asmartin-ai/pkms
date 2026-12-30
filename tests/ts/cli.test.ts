@@ -56,6 +56,36 @@ function makeProject(): string {
 }
 
 describe("cli", () => {
+  test("help never runs the command it asks about", async () => {
+    const root = makeProject();
+    const before = projectRoot();
+    setRoot(root);
+
+    try {
+      for (const argv of [
+        ["serve", "--help"],
+        ["did", "-h"],
+        ["capture", "--help"],
+        ["engagement-tick", "--help"],
+        ["ingest", "--help"],
+        ["ingest", "keep", "--help"],
+        ["discord-bot", "--help"],
+        ["index", "--force", "--help"],
+      ]) {
+        captured = [];
+        expect(await main(argv)).toBe(0);
+        expect(captured).toHaveLength(1);
+        expect(captured[0]).toStartWith(`  ${argv[0]}`);
+      }
+
+      expect(existsSync(join(root, "vault", "inbox"))).toBe(false);
+      expect(existsSync(join(root, ".ledger"))).toBe(false);
+    } finally {
+      setRoot(before);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   let project: string;
   let oldHome: string | undefined;
 
@@ -215,6 +245,33 @@ describe("cli", () => {
     expect(out.toLowerCase()).not.toContain("streak");
   });
 
+  test("resurface refuses a name that several notes share, and changes none of them", async () => {
+    const notes = ["beta.md", "resources/beta.md"].map((note) => join(project, "vault", note));
+    writeFileSync(notes[0]!, "---\ntitle: Root Beta\n---\n\nroot\n", "utf8");
+    index();
+    const before = notes.map((path) => readFileSync(path, "utf8"));
+
+    for (const flag of ["--let-go", "--not-now"]) {
+      captured = [];
+      expect(await run("resurface", flag, "beta")).toBe(1);
+      expect(output()).toContain("beta.md");
+      expect(output()).toContain("resources/beta.md");
+    }
+
+    expect(notes.map((path) => readFileSync(path, "utf8"))).toEqual(before);
+    const db = connect(join(project, ".index"));
+
+    try {
+      expect(db.query("SELECT path FROM resurface_offers").all()).toEqual([]);
+    } finally {
+      db.close();
+    }
+
+    expect(await run("resurface", "--let-go", "beta.md")).toBe(0);
+    expect(readFileSync(notes[0]!, "utf8")).toContain("resurface: never");
+    expect(readFileSync(notes[1]!, "utf8")).toBe(before[1]!);
+  });
+
   test("backlinks command", async () => {
     index();
     await run("backlinks", "beta");
@@ -271,14 +328,14 @@ describe("cli", () => {
     expect(existsSync(join(project, "vault", "日本語"))).toBe(false);
 
     expect(await run("new", "Escaped", "--folder", "../../x")).not.toBe(0);
-    expect(existsSync(resolve(project, "..", "..", "x"))).toBe(false);
+    expect(existsSync(resolve(project, "vault", "../../x"))).toBe(false);
   });
 
   test("new refuses a --folder that escapes the vault", async () => {
     process.env.EDITOR = "true";
     expect(await run("new", "Escaped", "--folder", "../../x")).not.toBe(0);
     expect(existsSync(join(project, "vault", "escaped.md"))).toBe(false);
-    expect(existsSync(resolve(project, "..", "..", "x"))).toBe(false);
+    expect(existsSync(resolve(project, "vault", "../../x"))).toBe(false);
   });
 
   test("daily creates today note", async () => {
@@ -318,6 +375,17 @@ describe("cli", () => {
     expect(await run("ingest", "email")).toBe(1);
     expect(output()).toContain("email isn't connected yet");
     expect(output()).toContain(".secrets/email-app-password");
+  });
+
+  test("ingest email connects to nothing while email is turned off", async () => {
+    mkdirSync(join(project, ".secrets"));
+    writeFileSync(join(project, ".secrets", "email-address"), "alex@example.test");
+    writeFileSync(join(project, ".secrets", "email-app-password"), "synthetic");
+    writeFileSync(join(project, "tuning.json"), JSON.stringify({ email: { enabled: false } }));
+
+    expect(await run("ingest", "email", "--watch")).toBe(0);
+    expect(output()).toContain("email is turned off");
+    expect(existsSync(join(project, ".ledger", "gmail-lock.db"))).toBe(false);
   });
 
   test("ingest keep without secrets reports setup_needed", async () => {

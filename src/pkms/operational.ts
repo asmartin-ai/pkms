@@ -5,9 +5,6 @@ import { dirname, join, resolve } from "node:path";
 export const OPERATIONAL_FILES = [
   "ch-promote-ledger.txt",
   "discord-ledger.txt",
-  "whatsapp-ledger.txt",
-  "whatsapp-cursor.txt",
-  "whatsapp-instinct-notes.txt",
   "keep-ledger.txt",
   "keep-takeout-ledger.txt",
   "keep-state.json",

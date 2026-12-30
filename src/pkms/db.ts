@@ -1,4 +1,4 @@
-import { Database, type SQLQueryBindings } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { attachOperational } from "./operational.ts";
@@ -74,6 +74,22 @@ CREATE TABLE IF NOT EXISTS source_routes (
     route       TEXT NOT NULL
 );
 
+-- Notes whose derived rows are complete. Any other write to a note or its route,
+-- including one from an older indexer, removes the entry and forces a reparse.
+CREATE TABLE IF NOT EXISTS parsed_notes (
+    path           TEXT PRIMARY KEY,
+    parser_version INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS parsed_notes_updated AFTER UPDATE ON notes BEGIN
+    DELETE FROM parsed_notes WHERE path = old.path;
+END;
+CREATE TRIGGER IF NOT EXISTS parsed_notes_deleted AFTER DELETE ON notes BEGIN
+    DELETE FROM parsed_notes WHERE path = old.path;
+END;
+CREATE TRIGGER IF NOT EXISTS parsed_notes_unrouted AFTER DELETE ON source_routes BEGIN
+    DELETE FROM parsed_notes WHERE path = old.path;
+END;
+
 -- Rebuildable semantic evidence; never contains operational state.
 CREATE TABLE IF NOT EXISTS rag_sources (
     path TEXT PRIMARY KEY,
@@ -99,9 +115,37 @@ CREATE TABLE IF NOT EXISTS rag_state (
 );
 `;
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 9;
 
 export type DB = Database;
+
+function schemaVersion(db: Database): number {
+  return db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
+}
+
+function migrate(db: Database): void {
+  if (schemaVersion(db) >= SCHEMA_VERSION) return;
+
+  const columnsOf = (table: string) =>
+    new Set(
+      db
+        .query<{ name: string }, []>(`PRAGMA table_info(${table})`)
+        .all()
+        .map((column) => column.name),
+    );
+
+  const taskColumns = columnsOf("tasks");
+  const noteColumns = columnsOf("notes");
+
+  if (taskColumns.size > 0 && !taskColumns.has("state")) db.exec("DROP TABLE tasks");
+
+  if (noteColumns.size > 0 && !noteColumns.has("source_hash")) {
+    db.exec("ALTER TABLE notes ADD COLUMN source_hash TEXT NOT NULL DEFAULT ''");
+  }
+
+  db.exec(SCHEMA);
+  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+}
 
 export function connect(indexDir: string): Database {
   mkdirSync(indexDir, { recursive: true });
@@ -111,39 +155,7 @@ export function connect(indexDir: string): Database {
     db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL");
     attachOperational(db, indexDir);
 
-    const curVersion = db
-      .query<{ user_version: number }, SQLQueryBindings[]>("PRAGMA user_version")
-      .get()!.user_version;
-
-    const current =
-      curVersion === SCHEMA_VERSION &&
-      db
-        .query<{ n: number }, SQLQueryBindings[]>(
-          "SELECT 1 AS n FROM sqlite_master WHERE type='table' AND name='source_routes'",
-        )
-        .get() !== null;
-
-    if (!current && curVersion <= SCHEMA_VERSION) {
-      const cols = new Set(
-        db
-          .query<{ name: string }, SQLQueryBindings[]>("PRAGMA table_info(tasks)")
-          .all()
-          .map((r) => r.name),
-      );
-
-      if (cols.size > 0 && !cols.has("state")) {
-        db.exec("DROP TABLE tasks");
-      }
-
-      const noteCols = db.query<{ name: string }, []>("PRAGMA table_info(notes)").all();
-
-      if (noteCols.length && !noteCols.some((column) => column.name === "source_hash")) {
-        db.exec("ALTER TABLE notes ADD COLUMN source_hash TEXT NOT NULL DEFAULT ''");
-      }
-
-      db.exec(SCHEMA);
-      db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
-    }
+    if (schemaVersion(db) < SCHEMA_VERSION) db.transaction(migrate).immediate(db);
 
     return db;
   } catch (error) {

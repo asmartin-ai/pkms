@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { indexVault } from "../../src/pkms/indexer.ts";
-import { backlinks, resolveNote, sanitize, search } from "../../src/pkms/search.ts";
+import { findOrphans } from "../../src/pkms/linker.ts";
+import { backlinks, findNotes, sanitize, search } from "../../src/pkms/search.ts";
 import { makeVault, mkTmp, rmTmp, writeNote } from "./helpers.ts";
 
 describe("search (ports src/pkms/search.py)", () => {
@@ -48,10 +49,11 @@ describe("search (ports src/pkms/search.py)", () => {
   });
 
   test("resolve note by stem, full path, and fragment", () => {
-    expect(resolveNote("beta", indexed)).toBe("resources/beta.md");
-    expect(resolveNote("resources/beta.md", indexed)).toBe("resources/beta.md");
-    expect(resolveNote("alpha", indexed)).toBe("projects/alpha.md");
-    expect(resolveNote("no-such-note", indexed)).toBeNull();
+    expect(findNotes("beta", indexed)).toEqual(["resources/beta.md"]);
+    expect(findNotes("resources/beta.md", indexed)).toEqual(["resources/beta.md"]);
+    expect(findNotes("alpha", indexed)).toEqual(["projects/alpha.md"]);
+    expect(findNotes("no-such-note", indexed)).toEqual([]);
+    expect(findNotes("", indexed)).toEqual([]);
   });
 
   const f3 = makeVault();
@@ -93,9 +95,9 @@ describe("resolve_note disambiguation (C3)", () => {
     const { vault, indexDir } = seeded();
 
     try {
-      expect(resolveNote("plan", indexDir)).toBe("projects/plan.md");
-      expect(resolveNote("projects/plan", indexDir)).toBe("projects/plan.md");
-      expect(resolveNote("projects/plan.md", indexDir)).toBe("projects/plan.md");
+      expect(findNotes("plan", indexDir)).toEqual(["projects/plan.md"]);
+      expect(findNotes("projects/plan", indexDir)).toEqual(["projects/plan.md"]);
+      expect(findNotes("projects/plan.md", indexDir)).toEqual(["projects/plan.md"]);
     } finally {
       rmTmp(vault, indexDir);
     }
@@ -115,10 +117,107 @@ describe("resolve_note disambiguation (C3)", () => {
     indexVault(vault, indexDir);
 
     try {
-      expect(resolveNote("plan_x", indexDir)).toBe("zzz/plan_x.md");
-      expect(resolveNote("50%", indexDir)).toBe("zzz/50%.md");
+      expect(findNotes("plan_x", indexDir)).toEqual(["zzz/plan_x.md"]);
+      expect(findNotes("50%", indexDir)).toEqual(["zzz/50%.md"]);
     } finally {
       rmTmp(vault, indexDir);
     }
+  });
+});
+
+describe("one resolver for lookup, backlinks and orphans", () => {
+  const root = mkTmp();
+  const vault = join(root, "vault");
+  const indexDir = join(root, ".index");
+  afterAll(() => rmTmp(root));
+
+  const links = {
+    bare: "[[beta]]",
+    qualified: "[[resources/beta]]",
+    extension: "[[resources/beta.md#Setup|alias]]",
+    windows: "[[resources\\beta]]",
+    wrongcase: "[[Resources/BETA]]",
+    absent: "[[projects/beta]]",
+    shared: "[[plan]]",
+    nested: "[[reading/thread]]",
+    accent: `[[${"café".normalize("NFD")}]]`,
+    dotted: "[[v1.2]]",
+  };
+
+  for (const note of [
+    "beta",
+    "resources/beta",
+    "a/plan",
+    "b/plan",
+    "resources/reading/thread",
+    "resources/café",
+    "resources/v1.2",
+    "resources/v1",
+  ])
+    writeNote(join(vault, `${note}.md`), "text");
+
+  for (const [name, link] of Object.entries(links))
+    writeNote(join(vault, "from", `${name}.md`), link);
+  indexVault(vault, indexDir);
+
+  test("a folder-qualified link points only at that note, however it is spelled", () => {
+    expect(backlinks("resources/beta.md", indexDir)).toEqual([
+      "from/extension.md",
+      "from/qualified.md",
+      "from/windows.md",
+      "from/wrongcase.md",
+    ]);
+    expect(backlinks("beta.md", indexDir)).toEqual(["from/bare.md"]);
+    expect(backlinks("beta", indexDir)).toEqual(["from/bare.md"]);
+  });
+
+  test("a partial folder, an accent and a dotted name all resolve", () => {
+    expect(backlinks("resources/reading/thread", indexDir)).toEqual(["from/nested.md"]);
+    expect(backlinks("resources/café.md", indexDir)).toEqual(["from/accent.md"]);
+    expect(backlinks("resources/v1.2.md", indexDir)).toEqual(["from/dotted.md"]);
+    expect(backlinks("resources/v1.md", indexDir)).toEqual([]);
+  });
+
+  test("only links that match no note are orphans, and backlinks can still find them", () => {
+    expect(findOrphans(indexDir)).toEqual([
+      { target: "projects/beta", sources: ["from/absent.md"] },
+    ]);
+    expect(findNotes("projects/beta", indexDir)).toEqual([]);
+    expect(backlinks("projects/beta", indexDir)).toEqual(["from/absent.md"]);
+  });
+
+  test("an ambiguous link is listed for every note it could mean", () => {
+    expect(backlinks("a/plan.md", indexDir)).toEqual(["from/shared.md"]);
+    expect(backlinks("b/plan.md", indexDir)).toEqual(["from/shared.md"]);
+  });
+
+  test("a whole-path match in another case beats a deeper same-case match", () => {
+    const other = join(root, "case");
+    const caseVault = join(other, "vault");
+    writeNote(join(caseVault, "resources", "Plan.md"), "text");
+    writeNote(join(caseVault, "archive", "resources", "plan.md"), "text");
+    writeNote(join(caseVault, "from.md"), "[[resources/plan]]");
+    indexVault(caseVault, join(other, ".index"));
+    expect(backlinks("resources/Plan.md", join(other, ".index"))).toEqual(["from.md"]);
+    expect(backlinks("archive/resources/plan.md", join(other, ".index"))).toEqual([]);
+  });
+
+  test("a name that starts with invisible space is not taken for its trimmed twin", () => {
+    const other = join(root, "space");
+    const spaceVault = join(other, "vault");
+    const spaced = "\u0085Plan.md";
+    writeNote(join(spaceVault, "Plan.md"), "text");
+    writeNote(join(spaceVault, spaced), "text");
+    indexVault(spaceVault, join(other, ".index"));
+    expect(findNotes(spaced, join(other, ".index"))).toEqual([spaced]);
+    expect(findNotes("\u0085Plan", join(other, ".index"))).toEqual([spaced]);
+    expect(findNotes(" Plan ", join(other, ".index"))).toEqual(["Plan.md"]);
+  });
+
+  test("lookup returns every namesake until the path is exact", () => {
+    expect(findNotes("plan", indexDir)).toEqual(["a/plan.md", "b/plan.md"]);
+    expect(findNotes("beta", indexDir)).toEqual(["beta.md", "resources/beta.md"]);
+    expect(findNotes("beta.md", indexDir)).toEqual(["beta.md"]);
+    expect(findNotes("resources/beta", indexDir)).toEqual(["resources/beta.md"]);
   });
 });

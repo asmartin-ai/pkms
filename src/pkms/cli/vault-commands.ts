@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { spawn } from "node:child_process";
 import { indexVault } from "../indexer.ts";
-import { search as searchIndex, backlinks, stemOf as stem, resolveNote } from "../search.ts";
+import { search as searchIndex, backlinks, stemOf as stem, findNotes } from "../search.ts";
 import { ask, retrieveEvidence, semanticIndex, semanticStatus } from "../rag.ts";
 import { resolveSecret } from "../secrets.ts";
 import { emit, readEvents, type ReadEventsOptions } from "../events.ts";
@@ -32,11 +32,12 @@ function taskLine(r: TaskLineRow, showState = false): string {
 }
 
 export function cmdIndex(argv: string[]): number {
-  const { flags } = parseArgs(argv, { "--verbose": "bool", "-v": "bool" });
+  const { flags } = parseArgs(argv, { "--verbose": "bool", "-v": "bool", "--force": "bool" });
   print("[bold]Indexing vault…[/bold]");
 
   const stats = indexVault(VAULT(), INDEX(), {
     verbose: bool(flags, "--verbose", "-v"),
+    force: bool(flags, "--force"),
   });
 
   print(`[green]Done.[/green] ${stats.notes} notes, ${stats.links} links, ${stats.tasks} tasks`);
@@ -343,7 +344,19 @@ export function cmdResurface(argv: string[]): number {
   const letGoRef = str(flags, "--let-go", "");
 
   if (notNow || letGoRef) {
-    const target = resolveNote(notNow || letGoRef, INDEX());
+    const matches = findNotes(notNow || letGoRef, INDEX());
+    const target = matches[0];
+
+    if (matches.length > 1) {
+      print(
+        `[yellow]more than one note matches[/yellow] ${esc(notNow || letGoRef)}` +
+          " — nothing changed; use one of these paths:",
+      );
+
+      for (const path of matches) print(`  [cyan]${esc(path)}[/cyan]`);
+
+      return 1;
+    }
 
     if (!target) {
       print(
@@ -431,6 +444,12 @@ export function cmdToday(): number {
     );
   } else {
     print("  [green]✓[/green] inbox clear");
+  }
+
+  if (view.keep_stall) {
+    const since = view.keep_stall.since;
+    const when = since ? ` since ${since}` : "";
+    print(`  [yellow]![/yellow] Google Keep hasn't synced${when} [dim]· docs/keep-setup.md[/dim]`);
   }
 
   if (view.done_today) {

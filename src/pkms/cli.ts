@@ -21,6 +21,7 @@ import {
   cmdEngagementTick,
 } from "./cli/engagement-commands.ts";
 import { cmdRoute, cmdIngestRamp, INGEST_COMMANDS } from "./cli/ingest-commands.ts";
+import { cmdKeep } from "./cli/keep-commands.ts";
 import { cmdDiscordBot } from "./cli/discord-commands.ts";
 import { cmdServe, cmdMcp } from "./cli/serve.ts";
 import { print } from "./cli/output.ts";
@@ -55,13 +56,23 @@ const COMMANDS = new Map<string, CliCommandHandler>([
   ["analyze", cmdAnalyze],
   ["engagement-tick", cmdEngagementTick],
   ["mcp", cmdMcp],
+  ["keep", cmdKeep],
 ]);
 
 export async function main(argv: string[] = Bun.argv.slice(2)): Promise<number> {
   const [cmd, ...rest] = argv;
 
-  if (!cmd || cmd === "--help" || cmd === "-h") {
+  if (!cmd || wantsHelp(cmd)) {
     printUsage();
+
+    return 0;
+  }
+
+  if (rest.some(wantsHelp)) {
+    const row = USAGE.find(([name]) => name === cmd);
+
+    if (row) print(usageLine(row));
+    else printUsage();
 
     return 0;
   }
@@ -99,36 +110,57 @@ export async function main(argv: string[] = Bun.argv.slice(2)): Promise<number> 
   return await fn(rest);
 }
 
+const USAGE: readonly (readonly [string, string])[] = [
+  ["index", "Update the index from the vault; --force rebuilds all of it (--verbose)"],
+  [
+    "semantic-index",
+    "Incrementally embed current Markdown (--offline/--status); first run downloads the pinned model",
+  ],
+  [
+    "ask",
+    "Grounded answer (--allow-remote sends question and full evidence to configured provider; --semantic/--offline)",
+  ],
+  ["migrate-durable-state", "Inspect legacy state; --apply moves it out of the index"],
+  ["events", "Inspect the operational ledger (--since/--kind)"],
+  ["route", "Route pending archives (--source/--limit/--dry-run)"],
+  [
+    "search",
+    "Full-text search (--raw); opt-in --semantic returns cited hybrid evidence (--offline)",
+  ],
+  ["backlinks", "Show notes that link to a given note"],
+  ["tasks", "One next action per note (--all/--stash/--stale/--done)"],
+  ["resurface", "Up to three curious questions (--not-now/--let-go)"],
+  ["did", "Log a done thing"],
+  ["plan", "Plan a thing for a time (--when)"],
+  ["streak", "Days in a row with something done"],
+  ["analyze", "Weekly engagement report (--week)"],
+  ["engagement-tick", "Send due reminders and the daily brief"],
+  ["capture", "Dump a thought into vault/inbox/"],
+  ["today", "The front door briefing"],
+  ["promote", "Promote a hoarded Reddit thread into the vault"],
+  ["serve", "Run the capture endpoint (--host/--port/--token)"],
+  ["ingest", `Pull side-door captures into the inbox (${rampNames()}|keep-sweep)`],
+  ["keep", "Google Keep for other apps: sync (JSON in and out) or connect"],
+  ["discord-bot", "Run the Discord capture bot"],
+  ["daily", "Open or create today's daily note (--open/--no-open)"],
+  ["new", "Create a new note (--folder)"],
+  ["mcp", "Serve the khaos MCP tools over stdio (for Hermes)"],
+];
+
+function usageLine([name, text]: readonly [string, string]): string {
+  return `  ${name.padEnd(11)} ${text}`;
+}
+
+function wantsHelp(arg: string | undefined): boolean {
+  return arg === "--help" || arg === "-h";
+}
+
 function printUsage(): void {
   print("Personal Knowledge Management System");
   print();
   print("Commands:");
-  print("  index       Rebuild the full index from the vault");
-  print(
-    "  semantic-index  Incrementally embed current Markdown (--offline/--status); first run downloads the pinned model",
-  );
-  print(
-    "  ask         Grounded answer (--allow-remote sends question and full evidence to configured provider; --semantic/--offline)",
-  );
-  print("  migrate-durable-state  Inspect legacy state; --apply moves it out of the index");
-  print("  events      Inspect the operational ledger (--since/--kind)");
-  print("  route       Route pending archives (--source/--limit/--dry-run)");
-  print(
-    "  search      Full-text search (--raw); opt-in --semantic returns cited hybrid evidence (--offline)",
-  );
-  print("  backlinks   Show notes that link to a given note");
-  print("  tasks       One next action per note (--all/--stash/--stale/--done)");
-  print("  resurface   Up to three curious questions (--not-now/--let-go)");
-  print("  did         Log a done thing");
-  print("  capture     Dump a thought into vault/inbox/");
-  print("  today       The front door briefing");
-  print("  promote     Promote a hoarded Reddit thread into the vault");
-  print("  serve       Run the capture endpoint (--host/--port/--token)");
-  print(`  ingest      Pull side-door captures into the inbox (${rampNames()}|keep-sweep)`);
-  print("  discord-bot Run the Discord capture bot");
-  print("  daily       Open or create today's daily note (--open/--no-open)");
-  print("  new         Create a new note (--folder)");
-  print("  mcp         Serve the khaos MCP tools over stdio (for Hermes)");
+
+  for (const row of USAGE) print(usageLine(row));
 }
 
 if (import.meta.main) {

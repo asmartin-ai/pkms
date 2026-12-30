@@ -758,6 +758,7 @@ export interface WatchEmailOptions {
   reidleMs?: number;
   backoffMs?: number;
   maxBackoffMs?: number;
+  enabled?: () => boolean;
 }
 
 async function pause(ms: number, signal: AbortSignal): Promise<void> {
@@ -787,15 +788,18 @@ export async function watchEmail(
 
   const ran = await withEmailLock(paths.root, async () => {
     let delay = firstDelay;
+    const enabled = () => !options.enabled || options.enabled();
 
-    while (!signal.aborted) {
+    while (!signal.aborted && enabled()) {
       let session: GmailSession | null = null;
 
       try {
         session = await openSession(account);
 
-        while (!signal.aborted) {
+        while (!signal.aborted && enabled()) {
           options.onReport(await syncInbox(session, paths, account.address, new Date()));
+
+          if (!enabled()) break;
 
           if ((await session.idle(options.reidleMs ?? REIDLE_MS, signal)) === "aborted") break;
 

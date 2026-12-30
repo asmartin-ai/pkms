@@ -441,6 +441,27 @@ describe("Gmail whole-inbox ramp", () => {
     expect(gmail.messages.every((m) => m.labels.has("khaos"))).toBe(true);
   });
 
+  test("watch stops and closes the session when email is turned off", async () => {
+    const { gmail, paths, account } = setup();
+    const reports: EmailSyncReport[] = [];
+    const controller = new AbortController();
+    let enabled = true;
+
+    const running = watchEmail(paths, account, {
+      signal: controller.signal,
+      enabled: () => enabled,
+      onReport: (report) => {
+        reports.push(report);
+        enabled = false;
+      },
+      onError: () => {},
+    });
+
+    await gmail.until(() => reports.length === 1);
+    expect(await running).toBe(true);
+    expect(gmail.commands.at(-1)).toBe("LOGOUT");
+  });
+
   test("watch re-IDLEs (DONE, then IDLE again) before the limit", async () => {
     const { gmail, paths, account } = setup();
     const controller = new AbortController();

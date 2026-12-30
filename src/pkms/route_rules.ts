@@ -54,11 +54,12 @@ export const TuningSchema = z
     keep_poll_minutes: z.number().int().positive().default(10),
     email: z
       .object({
+        enabled: z.boolean().default(true),
         route_senders: z.array(z.string().trim().toLowerCase().min(1)).default([]),
         noise_senders: z.array(z.string().trim().toLowerCase().min(1)).default([]),
         dismiss_threshold: z.number().int().positive().default(3),
       })
-      .default({ route_senders: [], noise_senders: [], dismiss_threshold: 3 }),
+      .default({ enabled: true, route_senders: [], noise_senders: [], dismiss_threshold: 3 }),
     keep: z
       .object({
         recent_days: z.number().int().nonnegative().default(30),
@@ -242,7 +243,7 @@ export function decide(item: SourceItem, ctx: RouteContext): RouteDecision {
 
   return {
     decision: "hold",
-    reason: "WhatsApp uses its direct capture ramp",
-    rule: "whatsapp.direct-capture",
+    reason: "source is not handled by the rules router",
+    rule: "source.hold",
   };
 }

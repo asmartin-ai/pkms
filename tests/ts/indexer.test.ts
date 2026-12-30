@@ -341,6 +341,22 @@ describe("indexer duplicate keys (C6)", () => {
   });
 });
 
+describe("loadPost with text between two opening rules", () => {
+  test("a block that is not metadata stays part of the note", () => {
+    const text = "---\nAn opening paragraph\n---\n\nRest of the note";
+
+    expect(loadPost(text)).toEqual({ data: {}, content: text, contentOffset: 0 });
+  });
+
+  test("a block with no values is still frontmatter, not an unreadable note", () => {
+    for (const block of ["", "\n", "# only a comment\n"]) {
+      const post = loadPost(`---\n${block}---\nbody`);
+      expect(post.data).toEqual({});
+      expect(post.content).toBe("body");
+    }
+  });
+});
+
 describe("loadPost BOM (C7)", () => {
   test("frontmatter behind a BOM is still parsed", () => {
     const post = loadPost("\ufeff---\ntitle: BOM Note\n---\n\nbody\n");
